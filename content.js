@@ -3,27 +3,44 @@
 
     const STYLE_ID = 'auto-dark-mode-style';
     const SVG_ID = 'auto-dark-mode-svg';
+    const SHADOW_STYLE_ID = 'auto-dark-mode-shadow-style';
+    const BG_MEDIA_CLASS = 'adm-media-bg';
+    const NEVER = ':not(#adm-never)';
     const RECHECK_DELAY = 250;
 
     const FILTER = '-webkit-filter: url(#adm-filter) !important; filter: url(#adm-filter) !important;';
     const REVERSE = '-webkit-filter: url(#adm-reverse-filter) !important; filter: url(#adm-reverse-filter) !important;';
     const NONE = '-webkit-filter: none !important; filter: none !important;';
 
-    const MEDIA_SELECTORS = `
-        img, picture, video, canvas, iframe, embed, object, svg image,
-        [background],
-        [style*="background-image"], [style*="background: url"], [style*="background:url"],
-        img[src*="emoji"], img[src*="emoj"], img[class*="emoji"],
-        [class*="emoji"], [data-emoji],
-        .emoji, .emojione, twemoji,
-        .sr-reader, .no-dark-mode, .sr-backdrop`;
+    const MEDIA_LIST = [
+        'img', 'picture', 'video', 'canvas', 'iframe', 'embed', 'object', 'svg image',
+        '[background]',
+        '[style*="background-image"]', '[style*="background: url"]', '[style*="background:url"]',
+        'img[src*="emoji"]', 'img[class*="emoji"]',
+        '[class*="emoji"]', '[data-emoji]',
+        '.emoji', '.emojione', 'twemoji',
+        '.sr-reader', '.no-dark-mode', '.sr-backdrop'
+    ];
+
+    // 追加一个永不匹配的 ID 选择器，把特异性提到 ID 级，压过站点自己的 !important 规则。
+    const boost = (list) => list.map((sel) => sel + NEVER).join(',\n        ');
+    const MEDIA_SELECTORS = boost(MEDIA_LIST);
+
+    const PSEUDO_EMOJI = `
+        [class*="emoji"]${NEVER}::before, [class*="emoji"]${NEVER}::after,
+        .emoji${NEVER}::before, .emoji${NEVER}::after { ${REVERSE} }`;
 
     const CHILD_NONE = `
-        [style*="background-image"] *,
-        [style*="background: url"] *,
-        [style*="background:url"] *,
-        [background] *,
-        input { ${NONE} }`;
+        [style*="background-image"] *${NEVER},
+        [style*="background: url"] *${NEVER},
+        [style*="background:url"] *${NEVER},
+        [background] *${NEVER},
+        input${NEVER} { ${NONE} }`;
+
+    const SHADOW_CSS = `
+        ${MEDIA_SELECTORS} { ${REVERSE} }
+        ${PSEUDO_EMOJI}
+        ${CHILD_NONE}`;
 
     let cfg = null;
     let tabState = 'auto';
@@ -32,7 +49,12 @@
     let bodyReady = false;
     let lastDark = null;
     let recheckTimer = null;
+    let shadowTimer = null;
+    let sweepTimer = null;
     let originalThemeColor = null;
+
+    const scanned = new WeakSet();
+    const shadowInjections = [];
 
     function root() {
         return document.head || document.documentElement;
@@ -115,6 +137,7 @@
     }
 
     ${MEDIA_SELECTORS} { ${REVERSE} }
+    ${PSEUDO_EMOJI}
     ${CHILD_NONE}
 
     .no-filter,
@@ -133,6 +156,159 @@
 `;
     }
 
+    // ---------- Shadow DOM 支持 ----------
+    // 文档级样式穿不进 shadow root；且 url(#id) 只在各自 tree scope 内解析，
+    // 所以每个 shadow root 都要自带一份滤镜定义和样式。
+    function observeShadow(shadowRoot) {
+        try {
+            const observer = new MutationObserver(() => {
+                if (active) injectShadowStyles(shadowRoot);
+            });
+            observer.observe(shadowRoot, { childList: true, subtree: true });
+        } catch (e) { /* ignore */ }
+    }
+
+    function injectIntoShadow(shadowRoot) {
+        if (!shadowRoot || !shadowRoot.querySelector) return;
+        if (shadowRoot.querySelector('#' + SHADOW_STYLE_ID)) return;
+
+        const svg = createFilterSvg();
+        svg.removeAttribute('id');
+        svg.setAttribute('data-adm-shadow', '1');
+        shadowRoot.appendChild(svg);
+
+        const style = document.createElement('style');
+        style.id = SHADOW_STYLE_ID;
+        style.textContent = SHADOW_CSS;
+        shadowRoot.appendChild(style);
+
+        shadowInjections.push({ shadowRoot, svg, style });
+        observeShadow(shadowRoot);
+    }
+
+    function markBackgroundMedia(scope) {
+        if (!active) return;
+        let nodes;
+        try {
+            nodes = scope.querySelectorAll('*');
+        } catch (e) {
+            return;
+        }
+        for (const el of nodes) {
+            if (el.nodeType !== 1 || scanned.has(el)) continue;
+            scanned.add(el);
+            if (el === document.documentElement || el === document.body ||
+                el.id === STYLE_ID || el.id === SVG_ID || el.id === SHADOW_STYLE_ID) continue;
+
+            let computed;
+            try {
+                computed = getComputedStyle(el);
+            } catch (e) {
+                continue;
+            }
+
+            const isMediaTag = /^(IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT|PICTURE)$/.test(el.tagName);
+
+            // 背景图 / mask / border-image 形式的媒体（头像、头像框、表情）
+            const images = [computed.backgroundImage];
+            if (!isMediaTag && images.some((img) => img && img.indexOf('url(') !== -1) &&
+                !el.querySelector('img, video, canvas, svg, iframe, embed, object')) {
+                el.classList.add(BG_MEDIA_CLASS);
+            }
+
+
+        }
+    }
+
+    function injectShadowStyles(scope) {
+        if (!active) return;
+        const source = scope || document;
+        let nodes;
+        try {
+            nodes = source.querySelectorAll('*');
+        } catch (e) {
+            return;
+        }
+        for (const el of nodes) {
+            if (el.shadowRoot) {
+                injectIntoShadow(el.shadowRoot);
+                injectShadowStyles(el.shadowRoot);
+            }
+        }
+        markBackgroundMedia(source);
+    }
+
+    const pendingNodes = [];
+
+    function processNewNode(node) {
+        if (!node || node.nodeType !== 1) return;
+        if (node.shadowRoot) {
+            injectIntoShadow(node.shadowRoot);
+            injectShadowStyles(node.shadowRoot);
+        }
+        if (node.querySelectorAll) {
+            node.querySelectorAll('*').forEach((el) => {
+                if (el.shadowRoot) {
+                    injectIntoShadow(el.shadowRoot);
+                    injectShadowStyles(el.shadowRoot);
+                }
+            });
+            markBackgroundMedia(node);
+        }
+    }
+
+    function scheduleShadowScan(nodes) {
+        if (nodes && nodes.length) pendingNodes.push.apply(pendingNodes, nodes);
+        clearTimeout(shadowTimer);
+        shadowTimer = setTimeout(() => {
+            if (!active) {
+                pendingNodes.length = 0;
+                return;
+            }
+            const batch = pendingNodes.splice(0);
+            batch.forEach(processNewNode);
+        }, 200);
+    }
+
+    // 有些组件在插入 DOM 之后才 attachShadow，MutationObserver 看不到，
+    // 用低频轮询兜底，确保新出现的 shadow root 也能拿到反向滤镜。
+    function sweepShadowRoots() {
+        if (!active) return;
+        const visit = (node) => {
+            if (!node || !node.querySelectorAll) return;
+            let children;
+            try {
+                children = node.querySelectorAll('*');
+            } catch (e) {
+                return;
+            }
+            for (const el of children) {
+                if (!el.shadowRoot) continue;
+                if (!el.shadowRoot.querySelector('#' + SHADOW_STYLE_ID)) {
+                    injectIntoShadow(el.shadowRoot);
+                    markBackgroundMedia(el.shadowRoot);
+                }
+                visit(el.shadowRoot);
+            }
+        };
+        visit(document);
+    }
+
+    function sweepOnClick() {
+        if (!active) return;
+        clearTimeout(shadowTimer);
+        shadowTimer = setTimeout(sweepShadowRoots, 150);
+    }
+
+    function clearShadowStyles() {
+        document.removeEventListener('click', sweepOnClick, true);
+        shadowInjections.forEach((item) => {
+            if (item.svg && item.svg.remove) item.svg.remove();
+            if (item.style && item.style.remove) item.style.remove();
+        });
+        shadowInjections.length = 0;
+    }
+
     // ---------- 应用 / 移除 ----------
     function applyDark() {
         if (active || document.fullscreenElement || !document.documentElement) return;
@@ -146,10 +322,18 @@
         if (originalThemeColor === null) originalThemeColor = readThemeColor();
         setThemeColor('#131313');
         active = true;
+        injectShadowStyles();
+        if (!sweepTimer) sweepTimer = setInterval(sweepShadowRoots, 1000);
+        document.addEventListener('click', sweepOnClick, true);
     }
 
     function removeDark() {
         if (!active) return;
+        if (sweepTimer) {
+            clearInterval(sweepTimer);
+            sweepTimer = null;
+        }
+        clearShadowStyles();
         const svg = document.getElementById(SVG_ID);
         if (svg) svg.remove();
         const style = document.getElementById(STYLE_ID);
@@ -301,6 +485,7 @@
         if (shouldApply()) {
             if (active && (!document.getElementById(STYLE_ID) || !document.getElementById(SVG_ID))) {
                 active = false;
+                clearShadowStyles();
             }
             applyDark();
         } else {
@@ -327,6 +512,7 @@
                 refresh();
             }
             let relevant = false;
+            const added = [];
             for (const m of mutations) {
                 if (m.type === 'attributes' &&
                     (m.target === document.documentElement || m.target === document.body)) {
@@ -337,10 +523,12 @@
                     }
                 } else if (m.type === 'childList') {
                     relevant = true;
+                    for (const n of m.addedNodes) added.push(n);
                 }
             }
             if (relevant) {
                 scheduleRecheck();
+                if (active && added.length) scheduleShadowScan(added);
             }
         });
 
