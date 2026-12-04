@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <title>自动夜间模式 - 设置</title>
+    <style>
+        body { max-width: 620px; margin: 0 auto; padding: 28px 20px 60px; font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #222; }
+        h1 { font-size: 20px; margin: 0 0 20px; }
+        .row { margin-bottom: 16px; }
+        .row label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+        .hint { color: #777; font-size: 12px; margin: 4px 0 0; }
+        textarea { width: 100%; box-sizing: border-box; height: 150px; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; font: 13px/1.5 monospace; resize: vertical; }
+        button { padding: 9px 22px; border: 0; border-radius: 6px; background: #2e7d32; color: #fff; font-size: 14px; cursor: pointer; }
+        button:hover { background: #256628; }
+        #saved { color: #2e7d32; margin-left: 12px; }
+        .note { margin-top: 26px; padding: 12px 14px; background: #f6f6f6; border-radius: 6px; color: #555; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <h1>🌙 自动夜间模式设置</h1>
+
+    <div class="row">
+        <label><input type="checkbox" id="enabled"> 启用扩展</label>
+        <p class="hint">关闭后所有页面都不再套用夜间滤镜。</p>
+    </div>
+
+    <div class="row">
+        <label><input type="checkbox" id="skipWhenDark"> 网页已是暗色主题时自动跳过</label>
+        <p class="hint">开启时会自动检测页面背景亮度，已经暗色的页面不再套用滤镜；关闭则对所有非排除页面统一套用。</p>
+    </div>
+
+    <div class="row">
+        <label for="excludeList">排除以下网址（一行一个域名，精确匹配 hostname）</label>
+        <textarea id="excludeList" placeholder="例如：v.youku.com" spellcheck="false"></textarea>
+        <p class="hint">列表中的域名不会启用夜间模式。</p>
+    </div>
+
+    <div class="row">
+        <button type="button" id="save">保存</button>
+        <span id="saved"></span>
+    </div>
+
+    <div class="note">
+        工具栏图标可对本页选择「自动 / 开启 / 关闭」，手动选择仅对当前页面有效，刷新或跳转后恢复为自动。
+        图片、视频、canvas、iframe、表情包等媒体不会被反色。
+    </div>
+
+    <script src="config.js"></script>
+    <script src="options.js"></script>
+</body>
+</html>
