@@ -5,6 +5,8 @@
     const SVG_ID = 'auto-dark-mode-svg';
     const SHADOW_STYLE_ID = 'auto-dark-mode-shadow-style';
     const BG_MEDIA_CLASS = 'adm-media-bg';
+    const DARK_SURFACE_CLASS = 'adm-dark-surface';
+    const HOST_REVERSE_CLASS = 'adm-host-reverse';
     const NEVER = ':not(#adm-never)';
     const RECHECK_DELAY = 250;
 
@@ -12,13 +14,25 @@
     const REVERSE = '-webkit-filter: url(#adm-reverse-filter) !important; filter: url(#adm-reverse-filter) !important;';
     const NONE = '-webkit-filter: none !important; filter: none !important;';
 
+    const HOST_MEDIA_LIST = [
+        'bili-avatar', 'bili-emoji-picker', 'bili-emoji', 'bili-emote',
+        '[class*="emoji-picker"]', '[class*="emoji-panel"]'
+    ];
+
     const MEDIA_LIST = [
-        'img', 'picture', 'video', 'canvas', 'iframe', 'embed', 'object', 'svg image',
+        ...HOST_MEDIA_LIST,
+        'img', 'video', 'canvas', 'iframe', 'embed', 'object', 'svg image',
         '[background]',
         '[style*="background-image"]', '[style*="background: url"]', '[style*="background:url"]',
-        'img[src*="emoji"]', 'img[class*="emoji"]',
-        '[class*="emoji"]', '[data-emoji]',
-        '.emoji', '.emojione', 'twemoji',
+        '[style*="mask-image"]', '[style*="-webkit-mask-image"]', '[style*="border-image"]',
+        '.' + BG_MEDIA_CLASS,
+        'img[src*="emoji"]', 'img[src*="emoj"]', 'img[src*="emote"]',
+        'img[class*="emoji"]', 'img[class*="emote"]',
+        '[class*="emoji"]', '[class*="emote"]', '[class*="sticker"]',
+        '[class*="avatar"]:not(:has(img))', '[class*="avatar-face"]:not(:has(img))',
+        '[data-emoji]', '[aria-label*="emoji"]',
+        'img[src*="twemoji"]', 'img[src*="gstatic.com"]',
+        '.emoji', '.emojione', '.emoji-image', 'twemoji',
         '.sr-reader', '.no-dark-mode', '.sr-backdrop'
     ];
 
@@ -37,10 +51,38 @@
         [background] *${NEVER},
         input${NEVER} { ${NONE} }`;
 
+    // 已暗色表面：套逆滤镜后 A∘B = I，整棵子树保持原样；
+    // 其中的媒体改为 none，由父级的 B 统一抵消，避免双重逆滤镜。
+    const DARK_SURFACE_RULES = `
+        .${DARK_SURFACE_CLASS}${NEVER} { ${REVERSE} }
+        .${DARK_SURFACE_CLASS} img${NEVER},
+        .${DARK_SURFACE_CLASS} video${NEVER},
+        .${DARK_SURFACE_CLASS} canvas${NEVER},
+        .${DARK_SURFACE_CLASS} iframe${NEVER},
+        .${DARK_SURFACE_CLASS} .${BG_MEDIA_CLASS}${NEVER} { ${NONE} }`;
+
+    // 媒体容器的子元素不再单独套 B，避免父子双重逆滤镜导致反而反色。
+    const NESTED_MEDIA_NONE = `
+        [class*="emoji"] img${NEVER},
+        [class*="emoji"] video${NEVER},
+        [class*="emote"] img${NEVER},
+        [class*="sticker"] img${NEVER},
+        [style*="mask-image"] img${NEVER},
+        [style*="-webkit-mask-image"] img${NEVER},
+        [style*="border-image"] img${NEVER} { ${NONE} }`;
+
+    // 宿主已套 B 时，内部所有元素都不再单独套 B，否则会双重逆滤镜。
+    const HOST_OVERRIDE_CSS = `
+        .${HOST_REVERSE_CLASS} *${NEVER} { ${NONE} }
+        :host(.${HOST_REVERSE_CLASS}) *${NEVER} { ${NONE} }`;
+
     const SHADOW_CSS = `
         ${MEDIA_SELECTORS} { ${REVERSE} }
         ${PSEUDO_EMOJI}
-        ${CHILD_NONE}`;
+        ${CHILD_NONE}
+        ${NESTED_MEDIA_NONE}
+        ${DARK_SURFACE_RULES}
+        ${HOST_OVERRIDE_CSS}`;
 
     let cfg = null;
     let tabState = 'auto';
@@ -139,6 +181,9 @@
     ${MEDIA_SELECTORS} { ${REVERSE} }
     ${PSEUDO_EMOJI}
     ${CHILD_NONE}
+    ${NESTED_MEDIA_NONE}
+    ${DARK_SURFACE_RULES}
+    ${HOST_OVERRIDE_CSS}
 
     .no-filter,
     :-webkit-full-screen, :-webkit-full-screen *,
@@ -209,14 +254,34 @@
 
             const isMediaTag = /^(IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT|PICTURE)$/.test(el.tagName);
 
+            // 媒体组件宿主整体套逆滤镜，覆盖闭合 shadow root 等无法注入的情况
+            if (!isMediaTag && el.matches && el.matches(HOST_MEDIA_LIST.join(','))) {
+                el.classList.add(HOST_REVERSE_CLASS);
+            }
+
             // 背景图 / mask / border-image 形式的媒体（头像、头像框、表情）
-            const images = [computed.backgroundImage];
+            const images = [
+                computed.backgroundImage,
+                computed.maskImage,
+                computed.webkitMaskImage,
+                computed.borderImageSource
+            ];
             if (!isMediaTag && images.some((img) => img && img.indexOf('url(') !== -1) &&
                 !el.querySelector('img, video, canvas, svg, iframe, embed, object')) {
                 el.classList.add(BG_MEDIA_CLASS);
             }
 
-
+            // 页面本是浅色、但局部已经是暗色的区域：整棵子树保持原色
+            if (!isMediaTag && !el.classList.contains(DARK_SURFACE_CLASS) &&
+                !el.closest('.' + DARK_SURFACE_CLASS)) {
+                const color = parseColor(computed.backgroundColor);
+                if (color && color.a > 0.5 && luminance(color) < 0.25) {
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width >= 24 && rect.height >= 12 && rect.width * rect.height >= 200) {
+                        el.classList.add(DARK_SURFACE_CLASS);
+                    }
+                }
+            }
         }
     }
 
@@ -584,6 +649,8 @@
             lastDark = detectSafely();
             refresh();
         }
+        // document_start 时 body 尚未存在，这里补一次全量扫描
+        injectShadowStyles();
         setupObservers();
     }
 
