@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "自动夜间模式",
+  "version": "1.0.0",
+  "description": "自动检测网页主题：浅色页面自动启用夜间模式，已是暗色主题的页面自动跳过；图片、视频、表情包等媒体保持原色。",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "自动夜间模式",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "options_page": "options.html",
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_start",
+      "all_frames": false,
+      "js": [
+        "config.js",
+        "vendor/darkrule.js",
+        "content.js"
+      ]
+    }
+  ]
+}
