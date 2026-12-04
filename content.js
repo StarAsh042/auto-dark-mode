@@ -1,0 +1,426 @@
+;(function () {
+    'use strict';
+
+    const STYLE_ID = 'auto-dark-mode-style';
+    const SVG_ID = 'auto-dark-mode-svg';
+    const RECHECK_DELAY = 250;
+
+    const FILTER = '-webkit-filter: url(#adm-filter) !important; filter: url(#adm-filter) !important;';
+    const REVERSE = '-webkit-filter: url(#adm-reverse-filter) !important; filter: url(#adm-reverse-filter) !important;';
+    const NONE = '-webkit-filter: none !important; filter: none !important;';
+
+    const MEDIA_SELECTORS = `
+        img, picture, video, canvas, iframe, embed, object, svg image,
+        [background],
+        [style*="background-image"], [style*="background: url"], [style*="background:url"],
+        img[src*="emoji"], img[src*="emoj"], img[class*="emoji"],
+        [class*="emoji"], [data-emoji],
+        .emoji, .emojione, twemoji,
+        .sr-reader, .no-dark-mode, .sr-backdrop`;
+
+    const CHILD_NONE = `
+        [style*="background-image"] *,
+        [style*="background: url"] *,
+        [style*="background:url"] *,
+        [background] *,
+        input { ${NONE} }`;
+
+    let cfg = null;
+    let tabState = 'auto';
+    let active = false;
+    let suppressed = false;
+    let bodyReady = false;
+    let lastDark = null;
+    let recheckTimer = null;
+    let originalThemeColor = null;
+
+    function root() {
+        return document.head || document.documentElement;
+    }
+
+    function readThemeColor() {
+        const meta = document.getElementsByName('theme-color')[0];
+        return meta ? meta.getAttribute('content') : null;
+    }
+
+    function setThemeColor(color) {
+        let meta = document.getElementsByName('theme-color')[0];
+        if (!meta) {
+            meta = document.createElement('meta');
+            meta.name = 'theme-color';
+            root().appendChild(meta);
+        }
+        if (color == null) meta.remove();
+        else meta.setAttribute('content', color);
+    }
+
+    function extraStyle() {
+        try {
+            return typeof darkModeRule !== 'undefined' ? darkModeRule : '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function makeFilter(id, values) {
+        const NS = 'http://www.w3.org/2000/svg';
+        const filter = document.createElementNS(NS, 'filter');
+        filter.id = id;
+        filter.setAttribute('x', '0');
+        filter.setAttribute('y', '0');
+        filter.setAttribute('width', '99999');
+        filter.setAttribute('height', '99999');
+        filter.setAttribute('color-interpolation-filters', 'sRGB');
+        const matrix = document.createElementNS(NS, 'feColorMatrix');
+        matrix.setAttribute('type', 'matrix');
+        matrix.setAttribute('values', values);
+        filter.appendChild(matrix);
+        return filter;
+    }
+
+    function createFilterSvg() {
+        const NS = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(NS, 'svg');
+        svg.id = SVG_ID;
+        svg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden;');
+        const defs = document.createElementNS(NS, 'defs');
+        // A: 原反色矩阵；B: A 的精确逆矩阵，媒体像素级还原（A×B = I）。
+        defs.appendChild(makeFilter('adm-filter',
+            '0.283 -0.567 -0.567 0 0.925 ' +
+            '-0.567 0.283 -0.567 0 0.925 ' +
+            '-0.567 -0.567 0.283 0 0.925 ' +
+            '0 0 0 1 0'));
+        defs.appendChild(makeFilter('adm-reverse-filter',
+            '0.3926 -0.7839 -0.7839 0 1.087 ' +
+            '-0.7839 0.3926 -0.7839 0 1.087 ' +
+            '-0.7839 -0.7839 0.3926 0 1.087 ' +
+            '0 0 0 1 0'));
+        svg.appendChild(defs);
+        return svg;
+    }
+
+    function createSvg() {
+        if (document.getElementById(SVG_ID)) return;
+        root().appendChild(createFilterSvg());
+    }
+
+    function buildStyle() {
+        return `
+@media screen {
+    html {
+        ${FILTER}
+        scrollbar-color: #454a4d #202324;
+        background: #fff !important;
+        text-shadow: 0 0 0 !important;
+    }
+
+    ${MEDIA_SELECTORS} { ${REVERSE} }
+    ${CHILD_NONE}
+
+    .no-filter,
+    :-webkit-full-screen, :-webkit-full-screen *,
+    :-moz-full-screen, :-moz-full-screen *,
+    :fullscreen, :fullscreen * { ${NONE} }
+
+    ::-webkit-scrollbar { background-color: #202324; color: #aba499; }
+    ::-webkit-scrollbar-thumb { background-color: #454a4d; }
+    ::-webkit-scrollbar-thumb:hover { background-color: #575e62; }
+    ::-webkit-scrollbar-thumb:active { background-color: #484e51; }
+    ::-webkit-scrollbar-corner { background-color: #181a1b; }
+
+    ${extraStyle()}
+}
+`;
+    }
+
+    // ---------- 应用 / 移除 ----------
+    function applyDark() {
+        if (active || document.fullscreenElement || !document.documentElement) return;
+        createSvg();
+        if (!document.getElementById(STYLE_ID)) {
+            const style = document.createElement('style');
+            style.id = STYLE_ID;
+            style.textContent = buildStyle();
+            root().appendChild(style);
+        }
+        if (originalThemeColor === null) originalThemeColor = readThemeColor();
+        setThemeColor('#131313');
+        active = true;
+    }
+
+    function removeDark() {
+        if (!active) return;
+        const svg = document.getElementById(SVG_ID);
+        if (svg) svg.remove();
+        const style = document.getElementById(STYLE_ID);
+        if (style) style.remove();
+        // 原始没有 meta 时传 null 以移除我们添加的 meta
+        setThemeColor(originalThemeColor);
+        active = false;
+    }
+
+    // ---------- 暗色检测 ----------
+    function parseColor(str) {
+        if (!str) return null;
+        str = str.trim();
+        const m = str.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?/i);
+        if (m) return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+        if (str.charAt(0) === '#') {
+            let hex = str.slice(1);
+            if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
+            if (hex.length >= 6) {
+                return {
+                    r: parseInt(hex.slice(0, 2), 16),
+                    g: parseInt(hex.slice(2, 4), 16),
+                    b: parseInt(hex.slice(4, 6), 16),
+                    a: 1
+                };
+            }
+        }
+        return null;
+    }
+
+    function luminance(c) {
+        const f = (v) => {
+            v /= 255;
+            return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+
+    function effectiveColor(el, prop) {
+        let node = el;
+        while (node && node.nodeType === 1) {
+            let color = null;
+            try {
+                color = parseColor(getComputedStyle(node)[prop]);
+            } catch (e) { /* ignore */ }
+            if (color && color.a > 0.05) return color;
+            node = node.parentElement;
+        }
+        return null;
+    }
+
+    function sampleElements() {
+        const list = [];
+        const add = (el) => {
+            if (el && el.nodeType === 1 && list.indexOf(el) === -1) list.push(el);
+        };
+        add(document.documentElement);
+        add(document.body);
+        ['main', 'article', '#app', '#root', '.container', '.wrapper', '.content'].forEach((sel) => {
+            try {
+                const el = document.querySelector(sel);
+                if (el) add(el);
+            } catch (e) { /* ignore */ }
+        });
+        const w = window.innerWidth || 0;
+        const h = window.innerHeight || 0;
+        [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]].forEach((pair) => {
+            const x = w * pair[0];
+            const y = h * pair[1];
+            if (x > 0 && y > 0) {
+                try {
+                    add(document.elementFromPoint(x, y));
+                } catch (e) { /* ignore */ }
+            }
+        });
+        return list.slice(0, 12);
+    }
+
+    function declaredDarkHint() {
+        try {
+            const meta = document.querySelector('meta[name="color-scheme"]');
+            const content = meta ? (meta.getAttribute('content') || '').toLowerCase() : '';
+            const css = (getComputedStyle(document.documentElement).colorScheme || '').toLowerCase();
+            if (/(^|\s)dark(\s|$)/.test(content) && content.indexOf('light') === -1) return true;
+            if (css === 'dark' || css === 'dark light') return true;
+        } catch (e) { /* ignore */ }
+        return false;
+    }
+
+    function detectAlreadyDark() {
+        const declaredDark = declaredDarkHint();
+
+        let darkVotes = 0;
+        let lightVotes = 0;
+        sampleElements().forEach((el) => {
+            const bg = effectiveColor(el, 'backgroundColor');
+            if (!bg) return;
+            const bgLum = luminance(bg);
+            const fg = effectiveColor(el, 'color');
+            const fgLum = fg ? luminance(fg) : null;
+            if (bgLum < 0.2 && (fgLum === null || fgLum > 0.45)) darkVotes++;
+            else if (bgLum > 0.55) lightVotes++;
+        });
+
+        if (declaredDark) return !(darkVotes === 0 && lightVotes >= 2);
+        if (darkVotes === 0) return false;
+
+        const ratio = darkVotes / (darkVotes + lightVotes);
+        let prefersDark = false;
+        try {
+            prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+        } catch (e) { /* ignore */ }
+        return ratio >= 0.6 || (prefersDark && ratio >= 0.45);
+    }
+
+    // 检测时临时停用我方样式，避免 html 的强制白底把暗色页面误判为浅色。
+    function detectSafely() {
+        const style = document.getElementById(STYLE_ID);
+        if (!style) return detectAlreadyDark();
+        style.disabled = true;
+        try {
+            return detectAlreadyDark();
+        } finally {
+            style.disabled = false;
+        }
+    }
+
+    function getTabState() {
+        try {
+            return new Promise((resolve) => {
+                chrome.runtime.sendMessage({ type: 'adm-get-state' }, (res) => {
+                    resolve(res && res.state ? res.state : 'auto');
+                });
+            });
+        } catch (e) {
+            return Promise.resolve('auto');
+        }
+    }
+
+    function shouldApply() {
+        if (!cfg || cfg.enabled === false) return false;
+        if (DMConfig.isExcluded(location.host, cfg.excludeList)) return false;
+        if (tabState === 'off') return false;
+        if (tabState === 'on') return true;
+        return !(cfg.skipWhenDark && lastDark === true);
+    }
+
+    function refresh() {
+        if (shouldApply()) {
+            if (active && (!document.getElementById(STYLE_ID) || !document.getElementById(SVG_ID))) {
+                active = false;
+            }
+            applyDark();
+        } else {
+            removeDark();
+        }
+    }
+
+    function scheduleRecheck() {
+        clearTimeout(recheckTimer);
+        recheckTimer = setTimeout(() => {
+            if (tabState !== 'auto' || !cfg || !cfg.skipWhenDark ||
+                cfg.enabled === false || DMConfig.isExcluded(location.host, cfg.excludeList)) return;
+            const dark = detectSafely();
+            if (dark !== lastDark) {
+                lastDark = dark;
+                refresh();
+            }
+        }, RECHECK_DELAY);
+    }
+
+    function setupObservers() {
+        const observer = new MutationObserver((mutations) => {
+            if (active && (!document.getElementById(STYLE_ID) || !document.getElementById(SVG_ID))) {
+                refresh();
+            }
+            let relevant = false;
+            for (const m of mutations) {
+                if (m.type === 'attributes' &&
+                    (m.target === document.documentElement || m.target === document.body)) {
+                    const attr = m.attributeName;
+                    if (attr === 'class' || attr === 'style' ||
+                        attr === 'data-theme' || attr === 'data-color-mode' || attr === 'color-scheme') {
+                        relevant = true;
+                    }
+                } else if (m.type === 'childList') {
+                    relevant = true;
+                }
+            }
+            if (relevant) {
+                scheduleRecheck();
+            }
+        });
+
+        observer.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode', 'color-scheme'],
+            childList: true,
+            subtree: true
+        });
+        if (document.body) observer.observe(document.body, { childList: true, subtree: true });
+        if (document.head) observer.observe(document.head, { childList: true });
+
+        try {
+            const mq = window.matchMedia('(prefers-color-scheme: dark)');
+            const handler = () => scheduleRecheck();
+            if (mq.addEventListener) mq.addEventListener('change', handler);
+            else mq.addListener(handler);
+        } catch (e) { /* ignore */ }
+
+        document.addEventListener('fullscreenchange', () => {
+            if (document.fullscreenElement) {
+                if (active) {
+                    suppressed = true;
+                    removeDark();
+                }
+            } else if (suppressed) {
+                suppressed = false;
+                refresh();
+            }
+        }, true);
+    }
+
+    chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+        if (!msg) return;
+        if (msg.type === 'adm-set-state') {
+            tabState = msg.state || 'auto';
+            if (tabState === 'auto' && bodyReady) lastDark = detectSafely();
+            refresh();
+            if (reply) reply({ ok: true, state: tabState, applied: active });
+        } else if (msg.type === 'adm-config-changed') {
+            DMConfig.load().then((newCfg) => {
+                cfg = newCfg;
+                if (tabState === 'auto') lastDark = detectSafely();
+                refresh();
+            });
+        }
+    });
+
+    function onBodyReady() {
+        if (bodyReady) return;
+        bodyReady = true;
+        if (tabState === 'auto' && cfg && cfg.skipWhenDark) {
+            lastDark = detectSafely();
+            refresh();
+        }
+        setupObservers();
+    }
+
+    async function init() {
+        if (window.self !== window.top) return;
+        cfg = await DMConfig.load();
+        tabState = await getTabState();
+
+        if (tabState === 'auto' && cfg.skipWhenDark && declaredDarkHint()) {
+            lastDark = true;
+        }
+        refresh();
+
+        if (document.body) {
+            onBodyReady();
+        } else {
+            const observer = new MutationObserver(() => {
+                if (document.body) {
+                    observer.disconnect();
+                    onBodyReady();
+                }
+            });
+            observer.observe(document.documentElement || document, { childList: true, subtree: true });
+        }
+    }
+
+    init();
+})();
