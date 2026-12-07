@@ -4,27 +4,30 @@
     <meta charset="utf-8">
     <title>自动夜间模式 - 设置</title>
     <style>
-        body { max-width: 620px; margin: 0 auto; padding: 28px 20px 60px; font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; color: #222; }
-        h1 { font-size: 20px; margin: 0 0 20px; }
+        html { color-scheme: dark; }
+        body { max-width: 620px; margin: 0 auto; padding: 28px 20px 60px; font: 14px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background: #14161b; color: #e3e6eb; }
+        h1 { font-size: 20px; margin: 0 0 20px; color: #f2f4f7; }
         .row { margin-bottom: 16px; }
-        .row label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-        .hint { color: #777; font-size: 12px; margin: 4px 0 0; }
-        textarea { width: 100%; box-sizing: border-box; height: 150px; padding: 8px 10px; border: 1px solid #ccc; border-radius: 6px; font: 13px/1.5 monospace; resize: vertical; }
-        button { padding: 9px 22px; border: 0; border-radius: 6px; background: #2e7d32; color: #fff; font-size: 14px; cursor: pointer; }
-        button:hover { background: #256628; }
-        #saved { color: #2e7d32; margin-left: 12px; }
-        .note { margin-top: 26px; padding: 12px 14px; background: #f6f6f6; border-radius: 6px; color: #555; font-size: 12px; }
-        .host-list { list-style: none; margin: 8px 0; padding: 0; max-height: 220px; overflow: auto; border: 1px solid #e5e5e5; border-radius: 6px; }
-        .host-list li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
+        .row label { display: flex; align-items: center; gap: 8px; cursor: pointer; color: #e3e6eb; }
+        .hint { color: #8a919d; font-size: 12px; margin: 4px 0 0; }
+        input[type="checkbox"] { accent-color: #e8b04b; }
+        textarea { width: 100%; box-sizing: border-box; height: 150px; padding: 8px 10px; border: 1px solid #2f3440; border-radius: 6px; font: 13px/1.5 monospace; resize: vertical; background: #1c1f26; color: #dfe3e9; }
+        textarea:focus { outline: none; border-color: #e8b04b; }
+        button { padding: 9px 22px; border: 0; border-radius: 6px; background: #e8b04b; color: #1b1c1f; font-size: 14px; font-weight: 600; cursor: pointer; }
+        button:hover { background: #f0bd61; }
+        #saved { color: #7bd88f; margin-left: 12px; }
+        .note { margin-top: 26px; padding: 12px 14px; background: #1c1f26; border: 1px solid #262b34; border-radius: 6px; color: #9aa1ac; font-size: 12px; }
+        .host-list { list-style: none; margin: 8px 0; padding: 0; max-height: 220px; overflow: auto; border: 1px solid #2a2f39; border-radius: 6px; background: #181b21; }
+        .host-list li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #232830; font-size: 13px; }
         .host-list li:last-child { border-bottom: 0; }
-        .host-list li.empty { color: #999; }
+        .host-list li.empty { color: #6f7682; }
         .host-list .badge { padding: 1px 8px; border-radius: 10px; font-size: 11px; color: #fff; flex: none; }
-        .host-list .badge.dark { background: #303030; }
-        .host-list .badge.light { background: #e0a52b; }
-        .host-list .remove { margin-left: auto; border: 0; background: transparent; cursor: pointer; color: #999; font-size: 13px; padding: 0 4px; }
-        .host-list .remove:hover { color: #b71c1c; }
-        button.secondary { background: #e8e8e8; color: #333; }
-        button.secondary:hover { background: #ddd; }
+        .host-list .badge.dark { background: #4a5160; }
+        .host-list .badge.light { background: #e0a52b; color: #1b1c1f; }
+        .host-list .remove { margin-left: auto; border: 0; background: transparent; cursor: pointer; color: #8a919d; font-size: 13px; padding: 0 4px; }
+        .host-list .remove:hover { color: #ff7b72; }
+        button.secondary { background: #262b34; color: #dfe3e9; font-weight: 400; }
+        button.secondary:hover { background: #2f3540; }
     </style>
 </head>
 <body>
