@@ -8,6 +8,7 @@
     const DARK_SURFACE_CLASS = 'adm-dark-surface';
     const HOST_REVERSE_CLASS = 'adm-host-reverse';
     const DIM_SURFACE_CLASS = 'adm-dim-surface';
+    const SCRIM_CLASS = 'adm-scrim';
     const NEVER = ':not(#adm-never)';
 
     // 反色矩阵 A 的线性部分与基准偏移（与下面生成 SVG 滤镜的值保持一致）
@@ -102,6 +103,14 @@
     const DIM_SURFACE_RULES = `
         .${DIM_SURFACE_CLASS}${NEVER} { -webkit-filter: url(#adm-dim-filter) !important; filter: url(#adm-dim-filter) !important; }`;
 
+    // 半透明深色蒙层（弹窗遮罩）：套 B 保持暗色；
+    // 直接子元素（对话框）再套回 A，恢复正常的夜间反色。
+    const SCRIM_RULES = `
+        .${SCRIM_CLASS}${NEVER} { ${REVERSE} }
+        .${SCRIM_CLASS} > *${NEVER} { ${FILTER} }
+        .${SCRIM_CLASS} > img${NEVER}, .${SCRIM_CLASS} > video${NEVER},
+        .${SCRIM_CLASS} > canvas${NEVER}, .${SCRIM_CLASS} > iframe${NEVER} { ${REVERSE} }`;
+
     const SHADOW_CSS = `
         ${MEDIA_SELECTORS} { ${REVERSE} }
         ${PSEUDO_EMOJI}
@@ -109,7 +118,8 @@
         ${NESTED_MEDIA_NONE}
         ${DARK_SURFACE_RULES}
         ${HOST_OVERRIDE_CSS}
-        ${DIM_SURFACE_RULES}`;
+        ${DIM_SURFACE_RULES}
+        ${SCRIM_RULES}`;
 
     // 初始用默认值，使首次绘制前就能同步决策；随后由存储中的真实配置覆盖
     let cfg = DMConfig.DEFAULTS;
@@ -230,6 +240,7 @@
     ${DARK_SURFACE_RULES}
     ${HOST_OVERRIDE_CSS}
     ${DIM_SURFACE_RULES}
+    ${SCRIM_RULES}
 
     .no-filter,
     :-webkit-full-screen, :-webkit-full-screen *,
@@ -317,9 +328,20 @@
                 el.classList.add(BG_MEDIA_CLASS);
             }
 
+            // 半透明深色蒙层（弹窗遮罩）：保持暗色，对话框子元素恢复正常反色
+            if (!isMediaTag && !el.closest('.' + SCRIM_CLASS) && !el.closest('.' + DARK_SURFACE_CLASS)) {
+                const color = parseColor(computed.backgroundColor);
+                const pos = computed.position;
+                if (color && color.a >= 0.3 && color.a <= 0.98 && luminance(color) < 0.25 &&
+                    (pos === 'fixed' || pos === 'absolute' || pos === 'sticky')) {
+                    const rect = el.getBoundingClientRect();
+                    if (rect.width * rect.height >= 100000) el.classList.add(SCRIM_CLASS);
+                }
+            }
+
             // 页面本是浅色、但局部已经是暗色的区域：整棵子树保持原色
             if (!isMediaTag && !el.classList.contains(DARK_SURFACE_CLASS) &&
-                !el.closest('.' + DARK_SURFACE_CLASS)) {
+                !el.closest('.' + DARK_SURFACE_CLASS) && !el.closest('.' + SCRIM_CLASS)) {
                 const color = parseColor(computed.backgroundColor);
                 if (color && color.a > 0.5 && luminance(color) < 0.25) {
                     const rect = el.getBoundingClientRect();
@@ -332,7 +354,8 @@
             // 大面积高亮彩色区域：反色后依然很亮，适度压暗
             if (!isMediaTag && !el.classList.contains(BG_MEDIA_CLASS) &&
                 !el.classList.contains(DIM_SURFACE_CLASS) &&
-                !el.closest('.' + DARK_SURFACE_CLASS) && !el.closest('.' + DIM_SURFACE_CLASS)) {
+                !el.closest('.' + DARK_SURFACE_CLASS) && !el.closest('.' + DIM_SURFACE_CLASS) &&
+                !el.closest('.' + SCRIM_CLASS)) {
                 const color = parseColor(computed.backgroundColor);
                 if (color && color.a > 0.5) {
                     const inverted = invertColor(color);
