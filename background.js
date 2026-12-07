@@ -90,6 +90,9 @@
 
     chrome.storage.onChanged.addListener((changes, area) => {
         if (area !== 'local') return;
+        // 站点检测缓存的变化不需要通知页面重载配置
+        const relevant = Object.keys(changes).some((key) => key !== 'hostResults');
+        if (!relevant) return;
         chrome.tabs.query({}, (tabs) => {
             tabs.forEach((tab) => {
                 try {
