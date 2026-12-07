@@ -813,8 +813,8 @@
     }
 
     async function init() {
-        if (window.self !== window.top) return;
-
+        // 每个 frame 都独立运行：iframe 里的页面（如路由器弹窗）由它自己决定是否反色，
+        // 父页面把 iframe 当媒体保持原样，两者相抵后整体仍然正确。
         // 阶段 0（同步，先于首次绘制）：按声明式提示与默认配置立即注入，
         // 浅色页面因此不会出现「先白后黑」的闪烁。
         if (declaredDarkHint()) lastDark = true;
