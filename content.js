@@ -7,7 +7,18 @@
     const BG_MEDIA_CLASS = 'adm-media-bg';
     const DARK_SURFACE_CLASS = 'adm-dark-surface';
     const HOST_REVERSE_CLASS = 'adm-host-reverse';
+    const DIM_SURFACE_CLASS = 'adm-dim-surface';
     const NEVER = ':not(#adm-never)';
+
+    // 反色矩阵 A 的线性部分与偏移（与下面生成 SVG 滤镜的值保持一致）
+    const INVERT_MATRIX = [
+        [0.283, -0.567, -0.567, 0.925],
+        [-0.567, 0.283, -0.567, 0.925],
+        [-0.567, -0.567, 0.283, 0.925]
+    ];
+    const DIM_FACTOR = 0.8;
+    const DIM_MIN_AREA = 20000;
+    const DIM_MIN_LIGHTNESS = 0.6;
     const RECHECK_DELAY = 250;
     const FAST_RECHECK_DELAY = 80;
     const HOST_CACHE_KEY = 'hostResults';
@@ -78,13 +89,19 @@
         .${HOST_REVERSE_CLASS} *${NEVER} { ${NONE} }
         :host(.${HOST_REVERSE_CLASS}) *${NEVER} { ${NONE} }`;
 
+    // 大面积高亮彩色区域：反色后依然很亮，用 F = A⁻¹∘dim∘A 压暗，
+    // 最终呈现恰好为 0.8×A(像素)，色相不变。
+    const DIM_SURFACE_RULES = `
+        .${DIM_SURFACE_CLASS}${NEVER} { -webkit-filter: url(#adm-dim-filter) !important; filter: url(#adm-dim-filter) !important; }`;
+
     const SHADOW_CSS = `
         ${MEDIA_SELECTORS} { ${REVERSE} }
         ${PSEUDO_EMOJI}
         ${CHILD_NONE}
         ${NESTED_MEDIA_NONE}
         ${DARK_SURFACE_RULES}
-        ${HOST_OVERRIDE_CSS}`;
+        ${HOST_OVERRIDE_CSS}
+        ${DIM_SURFACE_RULES}`;
 
     // 初始用默认值，使首次绘制前就能同步决策；随后由存储中的真实配置覆盖
     let cfg = DMConfig.DEFAULTS;
@@ -162,6 +179,13 @@
             '-0.7839 0.3926 -0.7839 0 1.087 ' +
             '-0.7839 -0.7839 0.3926 0 1.087 ' +
             '0 0 0 1 0'));
+        // F = A⁻¹ ∘ dim(k) ∘ A = k·I + 偏移 1.087·(1-k)
+        const dimOffset = (1.087 * (1 - DIM_FACTOR)).toFixed(3);
+        defs.appendChild(makeFilter('adm-dim-filter',
+            `${DIM_FACTOR} 0 0 0 ${dimOffset} ` +
+            `0 ${DIM_FACTOR} 0 0 ${dimOffset} ` +
+            `0 0 ${DIM_FACTOR} 0 ${dimOffset} ` +
+            '0 0 0 1 0'));
         svg.appendChild(defs);
         return svg;
     }
@@ -187,6 +211,7 @@
     ${NESTED_MEDIA_NONE}
     ${DARK_SURFACE_RULES}
     ${HOST_OVERRIDE_CSS}
+    ${DIM_SURFACE_RULES}
 
     .no-filter,
     :-webkit-full-screen, :-webkit-full-screen *,
@@ -282,6 +307,24 @@
                     const rect = el.getBoundingClientRect();
                     if (rect.width >= 24 && rect.height >= 12 && rect.width * rect.height >= 200) {
                         el.classList.add(DARK_SURFACE_CLASS);
+                    }
+                }
+            }
+
+            // 大面积高亮彩色区域：反色后依然很亮，适度压暗
+            if (!isMediaTag && !el.classList.contains(BG_MEDIA_CLASS) &&
+                !el.classList.contains(DIM_SURFACE_CLASS) &&
+                !el.closest('.' + DARK_SURFACE_CLASS) && !el.closest('.' + DIM_SURFACE_CLASS)) {
+                const color = parseColor(computed.backgroundColor);
+                if (color && color.a > 0.5) {
+                    const inverted = invertColor(color);
+                    const lightness = (Math.max(inverted.r, inverted.g, inverted.b) +
+                        Math.min(inverted.r, inverted.g, inverted.b)) / 510;
+                    if (lightness > DIM_MIN_LIGHTNESS) {
+                        const rect = el.getBoundingClientRect();
+                        if (rect.width * rect.height >= DIM_MIN_AREA) {
+                            el.classList.add(DIM_SURFACE_CLASS);
+                        }
                     }
                 }
             }
@@ -438,6 +481,16 @@
             return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
         };
         return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+
+    // 用反色矩阵 A 预演元素的最终呈现颜色
+    function invertColor(c) {
+        const v = [c.r / 255, c.g / 255, c.b / 255];
+        const out = INVERT_MATRIX.map((row) => {
+            const value = row[0] * v[0] + row[1] * v[1] + row[2] * v[2] + row[3];
+            return Math.max(0, Math.min(1, value)) * 255;
+        });
+        return { r: out[0], g: out[1], b: out[2] };
     }
 
     function effectiveColor(el, prop) {
