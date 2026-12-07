@@ -9,6 +9,8 @@
     const HOST_REVERSE_CLASS = 'adm-host-reverse';
     const NEVER = ':not(#adm-never)';
     const RECHECK_DELAY = 250;
+    const FAST_RECHECK_DELAY = 80;
+    const HOST_CACHE_KEY = 'hostResults';
 
     const FILTER = '-webkit-filter: url(#adm-filter) !important; filter: url(#adm-filter) !important;';
     const REVERSE = '-webkit-filter: url(#adm-reverse-filter) !important; filter: url(#adm-reverse-filter) !important;';
@@ -477,13 +479,29 @@
         return list.slice(0, 12);
     }
 
+    function prefersDark() {
+        try {
+            return window.matchMedia('(prefers-color-scheme: dark)').matches;
+        } catch (e) {
+            return false;
+        }
+    }
+
     function declaredDarkHint() {
         try {
             const meta = document.querySelector('meta[name="color-scheme"]');
             const content = meta ? (meta.getAttribute('content') || '').toLowerCase() : '';
             const css = (getComputedStyle(document.documentElement).colorScheme || '').toLowerCase();
-            if (/(^|\s)dark(\s|$)/.test(content) && content.indexOf('light') === -1) return true;
+            const hasDark = /(^|\s)dark(\s|$)/.test(content);
+            const hasLight = /(^|\s)light(\s|$)/.test(content);
+            if (hasDark && !hasLight) return true;
+            // "light dark"：页面跟随系统，系统偏好暗色时大概率渲染为暗色
+            if (hasDark && hasLight && prefersDark()) return true;
             if (css === 'dark' || css === 'dark light') return true;
+            if (css === 'light dark' && prefersDark()) return true;
+            // 站点直接在 html 上设置了深色背景
+            const bg = parseColor(getComputedStyle(document.documentElement).backgroundColor);
+            if (bg && bg.a > 0.5 && luminance(bg) < 0.25) return true;
         } catch (e) { /* ignore */ }
         return false;
     }
@@ -503,15 +521,12 @@
             else if (bgLum > 0.55) lightVotes++;
         });
 
-        if (declaredDark) return !(darkVotes === 0 && lightVotes >= 2);
-        if (darkVotes === 0) return false;
+        const votes = darkVotes + lightVotes;
+        if (declaredDark) return { dark: !(darkVotes === 0 && lightVotes >= 2), votes };
+        if (darkVotes === 0) return { dark: false, votes };
 
-        const ratio = darkVotes / (darkVotes + lightVotes);
-        let prefersDark = false;
-        try {
-            prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        } catch (e) { /* ignore */ }
-        return ratio >= 0.6 || (prefersDark && ratio >= 0.45);
+        const ratio = darkVotes / votes;
+        return { dark: ratio >= 0.6 || (prefersDark() && ratio >= 0.45), votes };
     }
 
     // 检测时临时停用我方样式，避免 html 的强制白底把暗色页面误判为浅色。
@@ -524,6 +539,50 @@
         } finally {
             style.disabled = false;
         }
+    }
+
+    // 记住每个站点上次的检测结果：再次访问时 document_start 就能决定是否注入，
+    // 彻底消除暗色页面首屏闪白。
+    function getHostCache() {
+        try {
+            return new Promise((resolve) => {
+                chrome.storage.local.get(HOST_CACHE_KEY, (obj) => {
+                    resolve((obj && obj[HOST_CACHE_KEY]) || {});
+                });
+            });
+        } catch (e) {
+            return Promise.resolve({});
+        }
+    }
+
+    function recordHostResult(dark) {
+        try {
+            chrome.storage.local.get(HOST_CACHE_KEY, (obj) => {
+                const map = (obj && obj[HOST_CACHE_KEY]) || {};
+                const value = dark ? 'dark' : 'light';
+                if (map[location.host] === value) return;
+                map[location.host] = value;
+                chrome.storage.local.set({ [HOST_CACHE_KEY]: map });
+            });
+        } catch (e) { /* ignore */ }
+    }
+
+    function applyDetection(result) {
+        lastDark = result.dark;
+        // 缓存只是首屏注入的提示，每次加载仍会重新检测并纠正，1 票即可记录
+        if (result.votes >= 1) recordHostResult(result.dark);
+    }
+
+    // 已判定（或已记住）为暗色的页面，在加载完成前不因早期浅色采样而改判：
+    // 很多站点的暗色主题由 JS 延迟应用，过早改判会重新注入滤镜造成闪白。
+    function updateFromDetection(result, force) {
+        if (!force && lastDark === true && result.dark === false) {
+            const strongLight = document.readyState === 'complete' && result.votes >= 2;
+            if (!strongLight) return false;
+        }
+        applyDetection(result);
+        refresh();
+        return true;
     }
 
     function getTabState() {
@@ -558,17 +617,20 @@
         }
     }
 
-    function scheduleRecheck() {
+    function scheduleRecheck(delay) {
         clearTimeout(recheckTimer);
+        // 页面加载期间用更短的防抖，尽快撤掉误注入的滤镜
+        const wait = typeof delay === 'number'
+            ? delay
+            : (document.readyState === 'complete' ? RECHECK_DELAY : FAST_RECHECK_DELAY);
         recheckTimer = setTimeout(() => {
             if (tabState !== 'auto' || !cfg || !cfg.skipWhenDark ||
                 cfg.enabled === false || DMConfig.isExcluded(location.host, cfg.excludeList)) return;
-            const dark = detectSafely();
-            if (dark !== lastDark) {
-                lastDark = dark;
-                refresh();
+            const result = detectSafely();
+            if (result.dark !== lastDark) {
+                updateFromDetection(result);
             }
-        }, RECHECK_DELAY);
+        }, wait);
     }
 
     function setupObservers() {
@@ -624,19 +686,25 @@
                 refresh();
             }
         }, true);
+
+        // 两个关键节点立即复检，缩短误注入滤镜的存活时间
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => scheduleRecheck(0), { once: true });
+        }
+        window.addEventListener('load', () => scheduleRecheck(0), { once: true });
     }
 
     chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (!msg) return;
         if (msg.type === 'adm-set-state') {
             tabState = msg.state || 'auto';
-            if (tabState === 'auto' && bodyReady) lastDark = detectSafely();
+            if (tabState === 'auto' && bodyReady) applyDetection(detectSafely());
             refresh();
             if (reply) reply({ ok: true, state: tabState, applied: active });
         } else if (msg.type === 'adm-config-changed') {
             DMConfig.load().then((newCfg) => {
                 cfg = newCfg;
-                if (tabState === 'auto') lastDark = detectSafely();
+                if (tabState === 'auto') applyDetection(detectSafely());
                 refresh();
             });
         }
@@ -646,8 +714,7 @@
         if (bodyReady) return;
         bodyReady = true;
         if (tabState === 'auto' && cfg && cfg.skipWhenDark) {
-            lastDark = detectSafely();
-            refresh();
+            updateFromDetection(detectSafely());
         }
         // document_start 时 body 尚未存在，这里补一次全量扫描
         injectShadowStyles();
@@ -656,10 +723,16 @@
 
     async function init() {
         if (window.self !== window.top) return;
-        cfg = await DMConfig.load();
-        tabState = await getTabState();
+        const [loadedCfg, state, hostCache] = await Promise.all([
+            DMConfig.load(),
+            getTabState(),
+            getHostCache()
+        ]);
+        cfg = loadedCfg;
+        tabState = state;
 
-        if (tabState === 'auto' && cfg.skipWhenDark && declaredDarkHint()) {
+        if (tabState === 'auto' && cfg.skipWhenDark &&
+            (declaredDarkHint() || hostCache[location.host] === 'dark')) {
             lastDark = true;
         }
         refresh();
