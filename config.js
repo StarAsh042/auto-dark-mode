@@ -4,6 +4,7 @@
     const DEFAULTS = {
         enabled: true,
         skipWhenDark: true,
+        darkTint: '#1a1a1a',
         excludeList: [
             'youku.com',
             'v.youku.com',

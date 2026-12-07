@@ -10,12 +10,20 @@
     const DIM_SURFACE_CLASS = 'adm-dim-surface';
     const NEVER = ':not(#adm-never)';
 
-    // 反色矩阵 A 的线性部分与偏移（与下面生成 SVG 滤镜的值保持一致）
-    const INVERT_MATRIX = [
-        [0.283, -0.567, -0.567, 0.925],
-        [-0.567, 0.283, -0.567, 0.925],
-        [-0.567, -0.567, 0.283, 0.925]
+    // 反色矩阵 A 的线性部分与基准偏移（与下面生成 SVG 滤镜的值保持一致）
+    const INVERT_LINEAR = [
+        [0.283, -0.567, -0.567],
+        [-0.567, 0.283, -0.567],
+        [-0.567, -0.567, 0.283]
     ];
+    const REVERSE_LINEAR = [
+        [0.3926, -0.7839, -0.7839],
+        [-0.7839, 0.3926, -0.7839],
+        [-0.7839, -0.7839, 0.3926]
+    ];
+    const BASE_INVERT_OFFSET = 0.925;
+    const BASE_REVERSE_OFFSET = 1.087;
+    const REVERSE_ROW_SUM = -1.1752;
     const DIM_FACTOR = 0.8;
     const DIM_MIN_AREA = 20000;
     const DIM_MIN_LIGHTNESS = 0.6;
@@ -162,6 +170,30 @@
         return filter;
     }
 
+    // 目标暗色与 A(白)=0.074 的差值：把白色映射到用户选择的暗色
+    function tintDelta() {
+        const color = parseColor(cfg.darkTint || DMConfig.DEFAULTS.darkTint) || { r: 26, g: 26, b: 26 };
+        return [color.r / 255 - 0.074, color.g / 255 - 0.074, color.b / 255 - 0.074];
+    }
+
+    function matrixValues(kind) {
+        const delta = tintDelta();
+        const rows = [];
+        for (let i = 0; i < 3; i++) {
+            const d = delta[i];
+            if (kind === 'invert') {
+                rows.push(`${INVERT_LINEAR[i].join(' ')} 0 ${(BASE_INVERT_OFFSET + d).toFixed(4)}`);
+            } else if (kind === 'reverse') {
+                rows.push(`${REVERSE_LINEAR[i].join(' ')} 0 ${(BASE_REVERSE_OFFSET - REVERSE_ROW_SUM * d).toFixed(4)}`);
+            } else {
+                // F = A⁻¹ ∘ dim(k) ∘ A = k·I + 偏移 (1-k)·b_B
+                rows.push(`${DIM_FACTOR} 0 0 0 ${((1 - DIM_FACTOR) * (BASE_REVERSE_OFFSET - REVERSE_ROW_SUM * d)).toFixed(4)}`);
+            }
+        }
+        rows.push('0 0 0 1 0');
+        return rows.join(' ');
+    }
+
     function createFilterSvg() {
         const NS = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(NS, 'svg');
@@ -169,23 +201,9 @@
         svg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden;');
         const defs = document.createElementNS(NS, 'defs');
         // A: 原反色矩阵；B: A 的精确逆矩阵，媒体像素级还原（A×B = I）。
-        defs.appendChild(makeFilter('adm-filter',
-            '0.283 -0.567 -0.567 0 0.925 ' +
-            '-0.567 0.283 -0.567 0 0.925 ' +
-            '-0.567 -0.567 0.283 0 0.925 ' +
-            '0 0 0 1 0'));
-        defs.appendChild(makeFilter('adm-reverse-filter',
-            '0.3926 -0.7839 -0.7839 0 1.087 ' +
-            '-0.7839 0.3926 -0.7839 0 1.087 ' +
-            '-0.7839 -0.7839 0.3926 0 1.087 ' +
-            '0 0 0 1 0'));
-        // F = A⁻¹ ∘ dim(k) ∘ A = k·I + 偏移 1.087·(1-k)
-        const dimOffset = (1.087 * (1 - DIM_FACTOR)).toFixed(3);
-        defs.appendChild(makeFilter('adm-dim-filter',
-            `${DIM_FACTOR} 0 0 0 ${dimOffset} ` +
-            `0 ${DIM_FACTOR} 0 0 ${dimOffset} ` +
-            `0 0 ${DIM_FACTOR} 0 ${dimOffset} ` +
-            '0 0 0 1 0'));
+        defs.appendChild(makeFilter('adm-filter', matrixValues('invert')));
+        defs.appendChild(makeFilter('adm-reverse-filter', matrixValues('reverse')));
+        defs.appendChild(makeFilter('adm-dim-filter', matrixValues('dim')));
         svg.appendChild(defs);
         return svg;
     }
@@ -431,7 +449,7 @@
             root().appendChild(style);
         }
         if (originalThemeColor === null) originalThemeColor = readThemeColor();
-        setThemeColor('#131313');
+        setThemeColor(cfg.darkTint || DMConfig.DEFAULTS.darkTint);
         active = true;
         injectShadowStyles();
         if (!sweepTimer) sweepTimer = setInterval(sweepShadowRoots, 1000);
@@ -486,8 +504,9 @@
     // 用反色矩阵 A 预演元素的最终呈现颜色
     function invertColor(c) {
         const v = [c.r / 255, c.g / 255, c.b / 255];
-        const out = INVERT_MATRIX.map((row) => {
-            const value = row[0] * v[0] + row[1] * v[1] + row[2] * v[2] + row[3];
+        const delta = tintDelta();
+        const out = INVERT_LINEAR.map((row, i) => {
+            const value = row[0] * v[0] + row[1] * v[1] + row[2] * v[2] + BASE_INVERT_OFFSET + delta[i];
             return Math.max(0, Math.min(1, value)) * 255;
         });
         return { r: out[0], g: out[1], b: out[2] };
@@ -749,7 +768,10 @@
             if (reply) reply({ ok: true, state: tabState, applied: active });
         } else if (msg.type === 'adm-config-changed') {
             DMConfig.load().then((newCfg) => {
+                const tintChanged = newCfg.darkTint !== cfg.darkTint;
                 cfg = newCfg;
+                // 暗色主色调变化需要重建滤镜定义
+                if (tintChanged) removeDark();
                 if (tabState === 'auto') applyDetection(detectSafely());
                 refresh();
             });

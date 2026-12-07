@@ -42,16 +42,25 @@
         chrome.storage.local.get('hostResults', (obj) => renderHosts(obj.hostResults));
     }
 
+    function renderTint(value) {
+        $('darkTint').value = value;
+        $('darkTintValue').textContent = value;
+        document.querySelector('.tint-preview').style.background = value;
+    }
+
     (async function init() {
         const cfg = await DMConfig.load();
         $('enabled').checked = cfg.enabled !== false;
         $('skipWhenDark').checked = cfg.skipWhenDark !== false;
         $('excludeList').value = (cfg.excludeList || []).join('\n');
+        renderTint(cfg.darkTint || DMConfig.DEFAULTS.darkTint);
+        $('darkTint').addEventListener('input', (e) => renderTint(e.target.value));
 
         $('save').addEventListener('click', async () => {
             await DMConfig.save({
                 enabled: $('enabled').checked,
                 skipWhenDark: $('skipWhenDark').checked,
+                darkTint: $('darkTint').value,
                 excludeList: DMConfig.normalizeList($('excludeList').value)
             });
             $('excludeList').value = DMConfig.normalizeList($('excludeList').value).join('\n');
