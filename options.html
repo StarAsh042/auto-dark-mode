@@ -14,6 +14,17 @@
         button:hover { background: #256628; }
         #saved { color: #2e7d32; margin-left: 12px; }
         .note { margin-top: 26px; padding: 12px 14px; background: #f6f6f6; border-radius: 6px; color: #555; font-size: 12px; }
+        .host-list { list-style: none; margin: 8px 0; padding: 0; max-height: 220px; overflow: auto; border: 1px solid #e5e5e5; border-radius: 6px; }
+        .host-list li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid #f0f0f0; font-size: 13px; }
+        .host-list li:last-child { border-bottom: 0; }
+        .host-list li.empty { color: #999; }
+        .host-list .badge { padding: 1px 8px; border-radius: 10px; font-size: 11px; color: #fff; flex: none; }
+        .host-list .badge.dark { background: #303030; }
+        .host-list .badge.light { background: #e0a52b; }
+        .host-list .remove { margin-left: auto; border: 0; background: transparent; cursor: pointer; color: #999; font-size: 13px; padding: 0 4px; }
+        .host-list .remove:hover { color: #b71c1c; }
+        button.secondary { background: #e8e8e8; color: #333; }
+        button.secondary:hover { background: #ddd; }
     </style>
 </head>
 <body>
@@ -38,6 +49,13 @@
     <div class="row">
         <button type="button" id="save">保存</button>
         <span id="saved"></span>
+    </div>
+
+    <div class="row">
+        <label>已记住主题的站点</label>
+        <p class="hint">扩展会记住每个站点上次的检测结果，下次访问时首屏就能选对主题，不再闪白。可随时删除单条或全部清除。</p>
+        <ul id="hostList" class="host-list"></ul>
+        <button type="button" id="clearHosts" class="secondary">全部清除</button>
     </div>
 
     <div class="note">
