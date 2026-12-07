@@ -86,7 +86,8 @@
         ${DARK_SURFACE_RULES}
         ${HOST_OVERRIDE_CSS}`;
 
-    let cfg = null;
+    // 初始用默认值，使首次绘制前就能同步决策；随后由存储中的真实配置覆盖
+    let cfg = DMConfig.DEFAULTS;
     let tabState = 'auto';
     let active = false;
     let suppressed = false;
@@ -543,18 +544,6 @@
 
     // 记住每个站点上次的检测结果：再次访问时 document_start 就能决定是否注入，
     // 彻底消除暗色页面首屏闪白。
-    function getHostCache() {
-        try {
-            return new Promise((resolve) => {
-                chrome.storage.local.get(HOST_CACHE_KEY, (obj) => {
-                    resolve((obj && obj[HOST_CACHE_KEY]) || {});
-                });
-            });
-        } catch (e) {
-            return Promise.resolve({});
-        }
-    }
-
     function recordHostResult(dark) {
         try {
             chrome.storage.local.get(HOST_CACHE_KEY, (obj) => {
@@ -578,7 +567,11 @@
     function updateFromDetection(result, force) {
         if (!force && lastDark === true && result.dark === false) {
             const strongLight = document.readyState === 'complete' && result.votes >= 2;
-            if (!strongLight) return false;
+            if (!strongLight) {
+                // 改判被推迟：页面仍在加载时稍后复检，加载完成后则保留暗色判断
+                if (document.readyState !== 'complete') scheduleRecheck(300);
+                return false;
+            }
         }
         applyDetection(result);
         refresh();
@@ -723,18 +716,23 @@
 
     async function init() {
         if (window.self !== window.top) return;
-        const [loadedCfg, state, hostCache] = await Promise.all([
-            DMConfig.load(),
-            getTabState(),
-            getHostCache()
-        ]);
-        cfg = loadedCfg;
-        tabState = state;
 
-        if (tabState === 'auto' && cfg.skipWhenDark &&
-            (declaredDarkHint() || hostCache[location.host] === 'dark')) {
+        // 阶段 0（同步，先于首次绘制）：按声明式提示与默认配置立即注入，
+        // 浅色页面因此不会出现「先白后黑」的闪烁。
+        if (declaredDarkHint()) lastDark = true;
+        refresh();
+
+        // 阶段 1：读取真实配置与站点记忆，修正阶段 0 的决定
+        const stored = await DMConfig.load({ [HOST_CACHE_KEY]: {} });
+        cfg = stored;
+        const hostCache = stored[HOST_CACHE_KEY] || {};
+        if (tabState === 'auto' && cfg.skipWhenDark && hostCache[location.host] === 'dark') {
             lastDark = true;
         }
+        refresh();
+
+        // 阶段 2：每标签页的手动状态（自动 / 开启 / 关闭）
+        tabState = await getTabState();
         refresh();
 
         if (document.body) {

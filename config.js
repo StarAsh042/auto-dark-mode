@@ -18,9 +18,10 @@
     const DMConfig = {
         DEFAULTS,
 
-        load() {
+        load(extra) {
+            const defaults = Object.assign({}, DEFAULTS, extra || {});
             return new Promise((resolve) => {
-                chrome.storage.local.get(DEFAULTS, (obj) => resolve(obj));
+                chrome.storage.local.get(defaults, (obj) => resolve(obj));
             });
         },
 
