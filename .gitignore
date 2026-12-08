@@ -4,3 +4,5 @@ Thumbs.db
 *.zip
 .idea/
 .vscode/
+*.crx
+*.pem
