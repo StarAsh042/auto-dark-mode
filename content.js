@@ -801,6 +801,33 @@
         }
     });
 
+    // 在站点记忆返回前用深色覆盖层遮住页面，避免「先亮后暗」的闪烁；
+    // 无论最终是否反色，页面呈现都是暗色，所以覆盖层用暗色并渐隐过渡最自然。
+    // 存储结果一到就开始渐隐，150ms 为存储异常时的安全兜底。
+    let gateEl = null;
+    let gateTimer = null;
+
+    function showGate() {
+        if (gateEl || !document.documentElement) return;
+        gateEl = document.createElement('div');
+        gateEl.id = 'adm-gate';
+        gateEl.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;' +
+            `background:${cfg.darkTint || DMConfig.DEFAULTS.darkTint};`;
+        document.documentElement.appendChild(gateEl);
+        gateTimer = setTimeout(hideGate, 150);
+    }
+
+    function hideGate() {
+        clearTimeout(gateTimer);
+        gateTimer = null;
+        if (!gateEl) return;
+        const el = gateEl;
+        gateEl = null;
+        el.style.transition = 'opacity 180ms ease-out';
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 220);
+    }
+
     function onBodyReady() {
         if (bodyReady) return;
         bodyReady = true;
@@ -819,6 +846,8 @@
         // 浅色页面因此不会出现「先白后黑」的闪烁。
         if (declaredDarkHint()) lastDark = true;
         refresh();
+        // 已注入滤镜但尚未确认站点记忆：先遮住，等阶段 1 的结果
+        if (active) showGate();
 
         // 阶段 1：读取真实配置与站点记忆，修正阶段 0 的决定
         const stored = await DMConfig.load({ [HOST_CACHE_KEY]: {} });
@@ -828,6 +857,7 @@
             lastDark = true;
         }
         refresh();
+        hideGate();
 
         // 阶段 2：每标签页的手动状态（自动 / 开启 / 关闭）
         tabState = await getTabState();
