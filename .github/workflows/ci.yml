@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Validate manifest.json
+        run: node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')); console.log('manifest ok')"
+
+      - name: Syntax check JavaScript
+        run: |
+          for f in $(git ls-files '*.js'); do
+            echo "checking $f"
+            node --check "$f"
+          done
+
+      - name: Check icon files referenced by manifest exist
+        run: |
+          node -e "
+          const fs = require('fs');
+          const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+          const files = new Set();
+          const collect = (v) => {
+            if (typeof v === 'string') files.add(v);
+            else if (v && typeof v === 'object') Object.values(v).forEach(collect);
+          };
+          collect(m.icons);
+          if (m.action) collect(m.action.default_icon);
+          for (const f of files) {
+            if (!fs.existsSync(f)) { console.error('missing icon: ' + f); process.exit(1); }
+          }
+          console.log('icons ok: ' + [...files].join(', '));
+          "
