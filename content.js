@@ -801,11 +801,16 @@
         }
     });
 
-    // 在站点记忆返回前用深色覆盖层遮住页面，避免「先亮后暗」的闪烁；
+    // 在主题确定前用深色覆盖层遮住页面，避免「先亮后暗」的闪烁；
     // 无论最终是否反色，页面呈现都是暗色，所以覆盖层用暗色并渐隐过渡最自然。
-    // 存储结果一到就开始渐隐，150ms 为存储异常时的安全兜底。
+    // 渐隐要等 body 就绪并完成检测，否则会提前露出尚未绘制内容的白色画布；
+    // 1.2s 为极端慢页面 / 存储异常时的兜底。
     let gateEl = null;
     let gateTimer = null;
+    let gateDecided = false;
+    let gateBody = false;
+    let backdropEl = null;
+    let backdropTimer = null;
 
     function showGate() {
         if (gateEl || !document.documentElement) return;
@@ -814,18 +819,43 @@
         gateEl.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;' +
             `background:${cfg.darkTint || DMConfig.DEFAULTS.darkTint};`;
         document.documentElement.appendChild(gateEl);
-        gateTimer = setTimeout(hideGate, 150);
+        gateTimer = setTimeout(revealGate, 1200);
     }
 
-    function hideGate() {
+    function maybeRevealGate() {
+        if (gateDecided && gateBody) revealGate();
+    }
+
+    // 未反色（暗色页面）时页面内容可能尚未绘制，先给画布垫上暗色，
+    // 避免渐隐后露出浏览器默认的白色画布。
+    function addBackdrop() {
+        if (backdropEl || active || !document.documentElement) return;
+        backdropEl = document.createElement('style');
+        backdropEl.id = 'adm-backdrop';
+        backdropEl.textContent = `html { background: ${cfg.darkTint || DMConfig.DEFAULTS.darkTint} !important }`;
+        document.documentElement.appendChild(backdropEl);
+        backdropTimer = setTimeout(removeBackdrop, 2000);
+    }
+
+    function removeBackdrop() {
+        clearTimeout(backdropTimer);
+        backdropTimer = null;
+        if (backdropEl) {
+            backdropEl.remove();
+            backdropEl = null;
+        }
+    }
+
+    function revealGate() {
         clearTimeout(gateTimer);
         gateTimer = null;
         if (!gateEl) return;
         const el = gateEl;
         gateEl = null;
-        el.style.transition = 'opacity 180ms ease-out';
+        addBackdrop();
+        el.style.transition = 'opacity 150ms ease-out';
         el.style.opacity = '0';
-        setTimeout(() => el.remove(), 220);
+        setTimeout(() => el.remove(), 180);
     }
 
     function onBodyReady() {
@@ -837,6 +867,9 @@
         // document_start 时 body 尚未存在，这里补一次全量扫描
         injectShadowStyles();
         setupObservers();
+        gateBody = true;
+        maybeRevealGate();
+        removeBackdrop();
     }
 
     async function init() {
@@ -857,7 +890,8 @@
             lastDark = true;
         }
         refresh();
-        hideGate();
+        gateDecided = true;
+        maybeRevealGate();
 
         // 阶段 2：每标签页的手动状态（自动 / 开启 / 关闭）
         tabState = await getTabState();
