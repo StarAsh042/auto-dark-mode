@@ -38,6 +38,7 @@ jobs:
           path: artifacts/auto-dark-mode-*.zip
           if-no-files-found: error
 
+      # 品牌 Chrome 137+ 忽略 --load-extension；只有四段版本号才让 setup-chrome 下载 Chrome for Testing。
       - name: Resolve Chrome for Testing stable version
         id: chrome-version
         run: |

@@ -19,6 +19,8 @@
 
 命令在进程内构建 `dist/` 后启动无头浏览器加载扩展。请求拦截 `https://www.bilibili.com/` 返回固定 960×640 白底页面，其余跨域资源拒绝或返回空响应，不访问真实站点。
 
+CI 环境（ubuntu-latest，Node 24）从 Chrome for Testing 的 `last-known-good-versions-with-downloads.json` 读取 `channels.Stable.version`，把精确的四段版本号交给 `browser-actions/setup-chrome@v1`，从而下载 Chrome for Testing 构建。不能传 `stable` 频道：该输入下载的是品牌 Chrome，Chrome 137+ 会忽略 `--load-extension`，表现为等待扩展 service worker 超时、测试失败。
+
 页面元素与断言：
 
 | 元素 | 输入颜色 | 预期/实测 | 阈值 |
@@ -34,6 +36,8 @@
 由于元素带深色表面类（纯红、纯蓝亮度低于分类阈值）与站点规则覆盖，两个纯色断言可同时捕捉站点 `INVERT` 规则缺失或普通媒体 reverse 缺失；中调色元素不带深色表面类，用于验证不被规则覆盖的元素也应用 reverse。
 
 产物：`artifacts/visual/fixture-report.json`、`artifacts/visual/fixture-on.png`。
+
+CI 实测（运行 [53203012398](https://github.com/StarAsh042/auto-dark-mode/actions/runs/53203012398)）：Chrome for Testing 159.0.8154.112，`vis:fixture` 通过，报告 `ok=true`、`pageErrors=[]`，`visual-verification` 工件（1362 B zip，含报告与截图）已上传。
 
 ## 公开站点诊断（`npm run visual:live`，非 CI 门禁）
 
