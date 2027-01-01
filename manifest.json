@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "自动夜间模式",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minimum_chrome_version": "105",
   "description": "自动检测网页主题：浅色页面自动启用夜间模式，已是暗色主题的页面自动跳过；图片、视频、表情包等媒体保持原色。",
   "permissions": [
-    "storage"
+    "storage",
+    "activeTab"
   ],
   "background": {
     "service_worker": "background.js"

@@ -47,15 +47,28 @@ export function normalizeDarkTint(value: unknown): string {
     return /^#[0-9a-f]{6}$/i.test(tint) ? tint.toLowerCase() : DEFAULTS.darkTint;
 }
 
-export function isExcluded(host: string, list: unknown): boolean {
-    if (typeof host !== 'string' || !Array.isArray(list)) return false;
-    const normalizedHost = host.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
-    if (!normalizedHost) return false;
+export function normalizeHost(host: unknown): string {
+    if (typeof host !== 'string') return '';
+    return host.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
+}
+
+export function normalizeExclusionEntry(item: unknown): string {
+    if (typeof item !== 'string') return '';
+    return item.trim().toLowerCase().replace(/^\.+/, '').replace(/\.+$/, '');
+}
+
+export function matchExclusionEntry(host: unknown, list: unknown): string {
+    if (!Array.isArray(list)) return '';
+    const normalizedHost = normalizeHost(host);
+    if (!normalizedHost) return '';
     for (const item of list) {
-        if (typeof item !== 'string') continue;
-        const entry = item.trim().toLowerCase().replace(/^\.+/, '').replace(/\.+$/, '');
+        const entry = normalizeExclusionEntry(item);
         if (!entry) continue;
-        if (normalizedHost === entry || normalizedHost.endsWith('.' + entry)) return true;
+        if (normalizedHost === entry || normalizedHost.endsWith('.' + entry)) return entry;
     }
-    return false;
+    return '';
+}
+
+export function isExcluded(host: string, list: unknown): boolean {
+    return matchExclusionEntry(host, list) !== '';
 }

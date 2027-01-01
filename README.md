@@ -13,9 +13,9 @@
 
 ## 使用
 
-- **工具栏图标**：打开弹出层，可对当前页选择 **自动 / 开启 / 关闭**。手动选择只在当前页面生效，刷新或跳转后恢复「自动」。
+- **工具栏图标**：打开弹出层，可对当前页选择 **自动 / 开启 / 关闭**，也可用「排除当前网站」开关按可注册域名快速排除或取消排除。手动选择只在当前页面生效，刷新或跳转后恢复「自动」；排除列表是全局设置，立即对所有匹配页面生效。
 - **设置页**（工具栏图标右键 →「选项」）：总开关、暗色跳过开关、暗色主色调、排除域名、已记住主题的站点。
-- **排除域名**：条目不区分大小写，自动去掉 `http(s)://`、路径与前导尾点。每个条目会排除该域名自身及其所有子域，并按标签边界匹配（`youku.com` 排除 `www.youku.com`、`v.youku.com`，不排除 `notyouku.com`）。**不要填写 `com`、`co.uk` 这类公共后缀**，否则会排除全部或大批站点。
+- **排除域名**：条目不区分大小写，自动去掉 `http(s)://`、路径与前导尾点。每个条目会排除该域名自身及其所有子域，并按标签边界匹配（`youku.com` 排除 `www.youku.com`、`v.youku.com`，不排除 `notyouku.com`）。弹窗开关按可注册域名添加（`mail.google.com` → `google.com`；`alice.github.io` 因私有后缀边界独立成条），IP 与 localhost 回退到主机名；若当前页面已被更具体的条目（如 `mail.google.com`）排除，开关会锁定并显示来源，请到设置页管理。**不要填写 `com`、`co.uk` 这类公共后缀**，否则会排除全部或大批站点。
 - **站点记忆**：按主机名记录最近检测结果是暗色还是浅色，用于下次首屏提前判断；记录保留 30 天、最多 500 个域名，同一结果 24 小时内不重复写入，旧版字符串记录读取时自动迁移。可在设置页逐条删除或全部清空。
 
 ## 本地开发与验证
@@ -26,11 +26,12 @@
 npm ci            # 安装开发依赖（esbuild、TypeScript、ESLint、jsdom 等）
 npm run verify    # lint + typecheck + test（测试前会自动构建 dist 与测试入口）
 npm run build     # 仅构建 dist/：manifest、HTML、PNG 图标与 4 个入口 JS
-npm run pack      # 构建并生成 artifacts/auto-dark-mode-<version>.zip，校验可达文件与版本一致，zip 超过 35,840 B 失败
+npm run pack      # 构建并生成 artifacts/auto-dark-mode-<version>.zip，校验可达文件与版本一致，zip 超过 81,920 B 失败
 ```
 
 - `src/` 是唯一源码，TypeScript 严格模式；构建目标为 Chrome 105，esbuild 打成 IIFE 并压缩，不生成 source map。
-- `tests/` 使用 `node:test` + jsdom：`background`、`options`、`popup` 与 `config`、`hostResults`、`darkrule` 从 `dist/` 或测试 bundle 加载；`content` 测试通过 `tests/entries/content.ts` 暴露测试钩子。
+- `tests/` 使用 `node:test` + jsdom：`background`、`options`、`popup` 与 `config`、`hostResults`、`darkrule`、`site` 从 `dist/` 或测试 bundle 加载；`content` 测试通过 `tests/entries/content.ts` 暴露测试钩子。
+- 运行时依赖仅 `tldts`（只被打包进 `popup.js`，用于可注册域名计算）；其余代码无运行时依赖。
 - 修改 `manifest.json` 或 `package.json` 的版本时两处必须一致，`npm run pack` 会校验；发布产物只含 manifest 可达文件，不包含源码、测试与文档。
 - 排查时可开启诊断日志：向扩展的 `chrome.storage.local` 写入 `diagnostics: true` 后刷新页面，内容脚本的警告会带 `[auto-dark-mode]` 前缀输出到页面控制台；默认关闭。
 
@@ -65,7 +66,7 @@ npm run pack      # 构建并生成 artifacts/auto-dark-mode-<version>.zip，校
 - **大面积高亮压暗**：反色后仍然发白的高饱和色大块（HSL 明度 > 0.6 且面积够大）压暗 20%，色相不变。
 - **暗色主色调**：白色背景映射到的目标颜色可配置，默认 `#1a1a1a`，仅接受 `#rrggbb`，非法值回退默认。三组滤镜矩阵随目标色同步生成，`A×B = I` 始终成立。
 - **站点规则**：规则数据在 `src/content/darkrule/rules.ts` 随扩展打包，不依赖 Tampermonkey 或任何远程代码。按主机名标签边界匹配，普通域名命中自身与子域，通配（如 `ebay.*`）只匹配标签级主机；同一条规则块内任一 URL 行命中即生效，规则块顺序与自定义 CSS 文本保持原样。
-- **存储**：设置与站点记忆存于 `chrome.storage.local`；每标签状态存于 `chrome.storage.session`。
+- **存储与权限**：设置与站点记忆存于 `chrome.storage.local`；每标签状态存于 `chrome.storage.session`。弹窗通过 `activeTab` 权限在打开时读取当前标签 URL，不申请 `host_permissions` 或 `tabs` 权限。
 
 ## 已知限制
 

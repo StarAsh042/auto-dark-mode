@@ -13,7 +13,7 @@
 ### 构建与代码结构
 
 - 全部运行源码迁入 `src/` 的 TypeScript（strict），不再提交根目录手写分发 JS；`vendor/darkrule.js` 的规则数据生成 `src/content/darkrule/rules.ts`。
-- esbuild 逐入口打包：`background`、`content`、`options`、`popup` 四个 IIFE，目标 `chrome105`，压缩、无 source map、无运行时依赖。
+- esbuild 逐入口打包：`background`、`content`、`options`、`popup` 四个 IIFE，目标 `chrome105`，压缩、无 source map；运行时依赖仅 `tldts`，只被打包进 `popup`。
 - `dist/` 只含 manifest 可达的运行文件：`manifest.json`、`options.html`、`popup.html`、3 个 PNG 图标与 4 个入口 JS；删除未引用 `icons/icon.svg`。
 - 共享逻辑集中在 `src/shared/{types,config,hostResults,filters}.ts`，站点规则解析与匹配在 `src/content/darkrule/`。
 - 测试使用 `node:test` + jsdom；生产包不暴露测试钩子，测试专用入口由 `scripts/build-tests.mjs` 单独打包到 `tests/.build/`。
@@ -27,14 +27,14 @@
 - 排除列表：`normalizeList` 逐行 trim、去 `http(s)://`、路径、前导尾点，转小写，去空去重保序；`isExcluded(host, list)` 使用 `location.hostname`，命中条件为 `host === entry || host.endsWith('.' + entry)`，不校验公共后缀（设置页提示 `com`、`co.uk` 的风险）。
 - 站点规则：`darkModeRule(url)` 解析规则块；普通域名只命中自身和标签边界上的子域（`notyoutube.com` 不命中 `youtube.com`）；含 `*` 的模式转标签级正则（`ebay.*` 命中 `ebay.com`/`www.ebay.com`/`ebay.co.uk`，不命中 `ebayx.com`）；同块任一 URL 行命中即选中该块，按块顺序取首个命中；无效 URL 返回空串；INVERT 输出使用 `FILTER_IDS.reverse = #adm-reverse-filter`；规则块顺序与自定义 CSS 文本保持原样。
 - 站点记忆：`hostResults` 为 `Record<host, { result: 'dark' | 'light', ts: number }>`；TTL 30 天（2,592,000,000 ms），最多 500 条（按 ts 新到旧、同 ts 按 host 字典序）；同一结果且距今不足 24 小时不写，否则刷新 ts 并按最旧淘汰；非法或过期记录丢弃；旧版字符串记录按 `ts = now` 迁移并回写；content 以 `location.host` 为键。多 frame 并发丢写不在本波。
-- `manifest.json` 仅保留 `storage` 权限，移除无代码使用的 `host_permissions: ["<all_urls>"]`；`content_scripts.matches`、`all_frames`、`run_at` 不变。
+- `manifest.json` 在 1.1.0 仅保留 `storage` 权限并移除无代码使用的 `host_permissions: ["<all_urls>"]`；1.2.0 为弹窗读取当前标签 URL 新增 `activeTab`（见下）；`content_scripts.matches`、`all_frames`、`run_at` 不变。
 - 背景色解析支持带 alpha 的 3/4/6/8 位 hex、legacy/modern `rgb()/rgba()`、百分比通道、`transparent`、`color(srgb ...)` 与 `oklch(...)`；非法或不支持的格式返回 null，由调用方回退默认判断。
 - 本波不包含运行时 observer 生命周期、状态校验、并发保护、SPA 重分类与主色调归一化，这些由后续 wave 2 / wave 3 追加。
 
 ### 工程门禁
 
 - 根 `package.json` 集中 devDependencies；脚本：`build`、`build:test`、`pretest`、`test`、`lint`、`typecheck`、`verify`、`pack`。
-- `scripts/pack.mjs`：先构建，按 manifest 收集可达文件并递归解析 HTML 引用的本地脚本/样式，校验存在与版本一致；生成 `artifacts/auto-dark-mode-<version>.zip`，打印逐文件 raw/deflate 与总量；zip 超过 35,840 B 以非零退出。
+- `scripts/pack.mjs`：先构建，按 manifest 收集可达文件并递归解析 HTML 引用的本地脚本/样式，校验存在与版本一致；生成 `artifacts/auto-dark-mode-<version>.zip`，打印逐文件 raw/deflate 与总量；zip 超过 81,920 B 以非零退出。
 - CI 使用 Node 24：`npm ci` → `lint` → `typecheck` → `test` → `pack` → 上传 zip；不自动打 tag、推送或发布 Release。
 - 旧审计工作区 `tools/audit` 的依赖框架与测试已迁出或删除，审计结论与证据保留在 `docs/audit/`。
 
@@ -51,6 +51,14 @@
 
 - S1：后台标签页状态的读改写全部经过同一 Promise 队列 `withStateLock`，`adm-set-state`、读取与 `tabs.onRemoved` 清理不会并发覆盖；徽标更新也在锁内按顺序执行。
 - S6：`normalizeDarkTint` 只接受 `#rrggbb`（忽略首尾空白与大小写，回存小写），非法存储值显示/使用 `#1a1a1a`；设置页保存前归一化。
+
+### 弹窗快速排除当前网站（1.2.0）
+
+- `src/shared/site.ts` 以 `tldts.getDomain(host, { allowPrivateDomains: true })` 计算站点键；无注册域名（IP、localhost、内网单标签等）回退到归一化主机名；`hostnameFromUrl` 仅接受 `http:`/`https:` URL。
+- 开关状态：`exact`（排除列表含站点键）可开/关且只增删站点键；被更具体条目覆盖（如 `mail.google.com` 覆盖站点键为 `google.com` 的页面）时开关锁定并显示来源条目，避免误删；未覆盖时开启会追加站点键。
+- 开关复用 `saveConfig({ excludeList })`；background 的 storage 监听向所有标签广播 `adm-config-changed`，内容脚本重新读取配置后 `isExcluded` 立即生效，不新增消息类型。
+- `manifest.json` 新增 `activeTab` 以在点击工具栏图标时读取当前标签 URL；不恢复 `host_permissions`，不新增 `tabs` 权限。
+- zip 预算随 `tldts` 放宽到 81,920 B（当前约 78.6 KB，余量约 3.3 KB）；若继续增长优先评估仅打包所需后缀数据或懒加载，而不是继续放宽。
 
 ## 暂缓与后续
 

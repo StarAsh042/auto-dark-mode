@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import yazl from 'yazl';
 
-export const ZIP_BUDGET_BYTES = 35840;
+export const ZIP_BUDGET_BYTES = 81920;
 
 function collectStrings(value, out) {
     if (typeof value === 'string') out.add(value);
