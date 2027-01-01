@@ -122,13 +122,16 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         ${DIM_SURFACE_RULES}
         ${SCRIM_RULES}`;
 
-    // 初始用默认值，使首次绘制前就能同步决策；随后由存储中的真实配置覆盖
+    // 初始占位，真实配置与标签状态在 init 中读取完成前不做任何决策
     let cfg: Config = DEFAULTS;
     let tabState: TabState = 'auto';
     let active = false;
     let suppressed = false;
     let bodyReady = false;
     let lastDark: boolean | null = null;
+    let startupDone = false;
+    let pendingTabState: TabState | null = null;
+    let pendingConfigChanged = false;
     let recheckTimer: number | undefined;
     let shadowTimer: number | undefined;
     let originalThemeColor: string | null = null;
@@ -1034,6 +1037,34 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         window.addEventListener('load', () => scheduleRecheck(0), { once: true });
     }
 
+    function reloadConfigAndApply(): Promise<void> {
+        return loadConfig().then((newCfg) => {
+            const tintChanged = newCfg.darkTint !== cfg.darkTint;
+            cfg = newCfg;
+            // 暗色主色调变化需要重建滤镜定义
+            if (tintChanged) removeDark();
+            if (tabState === 'auto') applyDetection(detectSafely());
+            refresh();
+        });
+    }
+
+    // 首轮配置/标签状态读取完成前到达的消息只记录最新值，不提前注入或刷新；
+    // 首轮决定完成后统一补齐，多个早期消息合并为一次应用。
+    async function applyPendingStartupMessages(): Promise<void> {
+        if (pendingConfigChanged) {
+            pendingConfigChanged = false;
+            await reloadConfigAndApply();
+        }
+        if (pendingTabState !== null) {
+            const next = pendingTabState;
+            pendingTabState = null;
+            tabState = next;
+            if (tabState === 'auto' && bodyReady) applyDetection(detectSafely());
+            refresh();
+        }
+        if (!active) discardGate();
+    }
+
     chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (!msg) return;
         if (msg.type === 'adm-set-state') {
@@ -1041,19 +1072,21 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
                 if (reply) reply({ ok: false, error: 'invalid-state' });
                 return;
             }
+            if (!startupDone) {
+                pendingTabState = msg.state;
+                if (reply) reply({ ok: true, state: msg.state, applied: active });
+                return;
+            }
             tabState = msg.state;
             if (tabState === 'auto' && bodyReady) applyDetection(detectSafely());
             refresh();
             if (reply) reply({ ok: true, state: tabState, applied: active });
         } else if (msg.type === 'adm-config-changed') {
-            loadConfig().then((newCfg) => {
-                const tintChanged = newCfg.darkTint !== cfg.darkTint;
-                cfg = newCfg;
-                // 暗色主色调变化需要重建滤镜定义
-                if (tintChanged) removeDark();
-                if (tabState === 'auto') applyDetection(detectSafely());
-                refresh();
-            });
+            if (!startupDone) {
+                pendingConfigChanged = true;
+                return;
+            }
+            reloadConfigAndApply();
         }
     });
 
@@ -1114,6 +1147,18 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         setTimeout(() => el.remove(), 180);
     }
 
+    // 首轮决定后补齐的早期消息若把页面改为不注入，覆盖层必须立即撤掉，
+    // 不能等渐隐或兜底计时器走完。
+    function discardGate() {
+        if (gateEl) {
+            clearTimeout(gateTimer);
+            gateTimer = undefined;
+            gateEl.remove();
+            gateEl = null;
+        }
+        removeBackdrop();
+    }
+
     function onBodyReady() {
         if (bodyReady) return;
         bodyReady = true;
@@ -1131,17 +1176,15 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
     async function init() {
         // 每个 frame 都独立运行：iframe 里的页面（如路由器弹窗）由它自己决定是否反色，
         // 父页面把 iframe 当媒体保持原样，两者相抵后整体仍然正确。
-        // 阶段 0（同步，先于首次绘制）：按声明式提示与默认配置立即注入，
-        // 浅色页面因此不会出现「先白后黑」的闪烁。
-        if (declaredDarkHint()) lastDark = true;
-        refresh();
-        // 已注入滤镜但尚未确认站点记忆：先遮住，等阶段 1 的结果
-        if (active) showGate();
-
-        // 阶段 1：读取真实配置与站点记忆，修正阶段 0 的决定
-        const stored = await loadConfig({ [HOST_CACHE_KEY]: {}, diagnostics: false });
+        // 配置优先：先并行读取真实配置、站点记忆与标签页手动状态，
+        // 首轮决定前不注入样式、不显示覆盖层或垫底背景。
+        const [stored, initialState] = await Promise.all([
+            loadConfig({ [HOST_CACHE_KEY]: {}, diagnostics: false }),
+            getTabState()
+        ]);
         cfg = stored;
         diagnosticsEnabled = stored.diagnostics === true;
+        tabState = initialState;
         const rawHostResults = stored[HOST_CACHE_KEY];
         const hostCache = normalizeHostResults(rawHostResults, Date.now());
         if (needsHostResultsMigration(rawHostResults, hostCache)) {
@@ -1151,13 +1194,14 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         if (tabState === 'auto' && cfg.skipWhenDark && hostRecord && hostRecord.result === 'dark') {
             lastDark = true;
         }
+        if (declaredDarkHint()) lastDark = true;
         refresh();
+        // 只有首轮决定为注入时才显示覆盖层，等待 body 就绪后再渐隐。
+        if (active) showGate();
         gateDecided = true;
         maybeRevealGate();
-
-        // 阶段 2：每标签页的手动状态（自动 / 开启 / 关闭）
-        tabState = await getTabState();
-        refresh();
+        startupDone = true;
+        await applyPendingStartupMessages();
 
         if (document.body) {
             onBodyReady();
