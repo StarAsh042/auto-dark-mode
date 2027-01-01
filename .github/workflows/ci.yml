@@ -38,11 +38,17 @@ jobs:
           path: artifacts/auto-dark-mode-*.zip
           if-no-files-found: error
 
+      - name: Resolve Chrome for Testing stable version
+        id: chrome-version
+        run: |
+          version=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json | jq -r ".channels.Stable.version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Setup Chrome for Testing
         id: setup-chrome
         uses: browser-actions/setup-chrome@v1
         with:
-          chrome-version: stable
+          chrome-version: ${{ steps.chrome-version.outputs.version }}
 
       - name: Visual fixture (headless Chrome)
         env:
