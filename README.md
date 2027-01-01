@@ -14,6 +14,7 @@
 ## 使用
 
 - **工具栏图标**：打开弹出层，可对当前页选择 **自动 / 开启 / 关闭**，也可用「排除当前网站」开关按可注册域名快速排除或取消排除。手动选择只在当前页面生效，刷新或跳转后恢复「自动」；排除列表是全局设置，立即对所有匹配页面生效。
+- **界面主题**：工具栏弹窗与设置页共用 `theme.css` 的深色 + 金色主题（背景 `#14161b`、正文 `#e3e6eb`、强调色 `#e8b04b`、危险/关闭态红色 `#ff7b72`），两个界面配色保持一致。
 - **设置页**（工具栏图标右键 →「选项」）：总开关、暗色跳过开关、暗色主色调、排除域名、已记住主题的站点。
 - **排除域名**：条目不区分大小写，自动去掉 `http(s)://`、路径与前导尾点。每个条目会排除该域名自身及其所有子域，并按标签边界匹配（`youku.com` 排除 `www.youku.com`、`v.youku.com`，不排除 `notyouku.com`）。弹窗开关按可注册域名添加（`mail.google.com` → `google.com`；`alice.github.io` 因私有后缀边界独立成条），IP 与 localhost 回退到主机名；若当前页面已被更具体的条目（如 `mail.google.com`）排除，开关会锁定并显示来源，请到设置页管理。**不要填写 `com`、`co.uk` 这类公共后缀**，否则会排除全部或大批站点。
 - **站点记忆**：按主机名记录最近检测结果是暗色还是浅色，用于下次首屏提前判断；记录保留 30 天、最多 500 个域名，同一结果 24 小时内不重复写入，旧版字符串记录读取时自动迁移。可在设置页逐条删除或全部清空。
@@ -25,11 +26,12 @@
 ```bash
 npm ci            # 安装开发依赖（esbuild、TypeScript、ESLint、jsdom 等）
 npm run verify    # lint + typecheck + test（测试前会自动构建 dist 与测试入口）
-npm run build     # 仅构建 dist/：manifest、HTML、PNG 图标与 4 个入口 JS
+npm run build     # 仅构建 dist/：manifest、HTML、共享 theme.css、PNG 图标与 4 个入口 JS
 npm run pack      # 构建并生成 artifacts/auto-dark-mode-<version>.zip，校验可达文件与版本一致，zip 超过 81,920 B 失败
 ```
 
 - `src/` 是唯一源码，TypeScript 严格模式；构建目标为 Chrome 105，esbuild 打成 IIFE 并压缩，不生成 source map。
+- 界面颜色集中在根目录 `theme.css` 的 CSS 变量中，由 `options.html` 与 `popup.html` 共同引用；标题、正文、面板、边框、按钮和开关状态色均从该文件取值，避免两处配色漂移。
 - `tests/` 使用 `node:test` + jsdom：`background`、`options`、`popup` 与 `config`、`hostResults`、`darkrule`、`site` 从 `dist/` 或测试 bundle 加载；`content` 测试通过 `tests/entries/content.ts` 暴露测试钩子。
 - 运行时依赖仅 `tldts`（只被打包进 `popup.js`，用于可注册域名计算）；其余代码无运行时依赖。
 - 修改 `manifest.json` 或 `package.json` 的版本时两处必须一致，`npm run pack` 会校验；发布产物只含 manifest 可达文件，不包含源码、测试与文档。

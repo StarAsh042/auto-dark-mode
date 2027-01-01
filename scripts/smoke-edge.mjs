@@ -70,15 +70,19 @@ try {
     }
 
     await new Promise((r) => setTimeout(r, 500));
-    report.options = await options.evaluate(() => ({ title: document.title, hasForm: !!document.getElementById('save'), darkTint: document.getElementById('darkTint') && document.getElementById('darkTint').value }));
+    report.options = await options.evaluate(() => ({ title: document.title, hasForm: !!document.getElementById('save'), darkTint: document.getElementById('darkTint') && document.getElementById('darkTint').value, background: getComputedStyle(document.body).backgroundColor }));
 
     const popup = await browser.newPage();
     popup.on('pageerror', (e) => report.errors.push('popup pageerror: ' + e.message));
     await popup.goto('chrome-extension://' + extId + '/popup.html', { waitUntil: 'load' });
     await new Promise((r) => setTimeout(r, 500));
-    report.popup = await popup.evaluate(() => ({ title: document.title, buttons: document.querySelectorAll('button').length }));
+    report.popup = await popup.evaluate(() => {
+        const active = document.querySelector('.seg button.active');
+        return { title: document.title, buttons: document.querySelectorAll('button').length, background: getComputedStyle(document.body).backgroundColor, activeBackground: active ? getComputedStyle(active).backgroundColor : '' };
+    });
 
-    report.ok = !!(report.contentScript.style && report.contentScript.svg && report.stateFlow && report.stateFlow.ok && report.options.hasForm && report.popup.buttons > 0 && report.errors.length === 0);
+    report.theme = { optionsBackground: report.options.background, popupBackground: report.popup.background, popupActiveBackground: report.popup.activeBackground, ok: report.options.background === 'rgb(20, 22, 27)' && report.popup.background === 'rgb(20, 22, 27)' && report.popup.activeBackground === 'rgb(232, 176, 75)' };
+    report.ok = !!(report.contentScript.style && report.contentScript.svg && report.stateFlow && report.stateFlow.ok && report.options.hasForm && report.popup.buttons > 0 && report.theme.ok && report.errors.length === 0);
     console.log(JSON.stringify(report, null, 2));
     if (!report.ok) process.exitCode = 1;
 } catch (e) {

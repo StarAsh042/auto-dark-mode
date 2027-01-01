@@ -13,7 +13,7 @@ const ENTRIES = [
     { entry: 'src/popup/index.ts', out: 'popup.js' }
 ];
 
-const STATIC_FILES = ['manifest.json', 'options.html', 'popup.html', 'icons/icon16.png', 'icons/icon48.png', 'icons/icon128.png'];
+const STATIC_FILES = ['manifest.json', 'options.html', 'popup.html', 'theme.css', 'icons/icon16.png', 'icons/icon48.png', 'icons/icon128.png'];
 
 export async function buildAll({ minify = true, logLevel = 'silent' } = {}) {
     rmSync(DIST, { recursive: true, force: true });
