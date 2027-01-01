@@ -72,3 +72,23 @@ test("options: expired and malformed host records are dropped from display and s
     w.close();
 });
 
+test("options: invalid darkTint displays default and saved tint is normalized", async () => {
+    const html = read("dist/options.html").replace(/<script[^>]*><\/script>/g, "");
+    const vc = new VirtualConsole();
+    vc.on("jsdomError", () => {});
+    const dom = new JSDOM(html, { url: "chrome-extension://abc/options.html", runScripts: "outside-only", virtualConsole: vc });
+    const w = dom.window;
+    const storage = makeStorage({ darkTint: "not-a-color" });
+    w.chrome = { storage: storage.api };
+    w.eval(read("dist/options.js"));
+    await new Promise((r) => setTimeout(r, 20));
+    const input = w.document.getElementById("darkTint");
+    assert.equal(input.value, "#1a1a1a");
+    assert.equal(w.document.getElementById("darkTintValue").textContent, "#1a1a1a");
+    input.value = "#ABCDEF";
+    w.document.getElementById("save").click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(storage.data.darkTint, "#abcdef");
+    assert.equal(input.value, "#abcdef");
+    w.close();
+});

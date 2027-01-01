@@ -69,3 +69,11 @@ test("normalizeList lowercases: isExcluded('a.com', normalizeList('A.com')) is t
     assert.equal(config.isExcluded("b.com", list), false);
 });
 
+test("normalizeDarkTint accepts 6-digit hex and falls back to default", () => {
+    const { config } = loadShared();
+    assert.equal(config.normalizeDarkTint("#A1B2C3"), "#a1b2c3");
+    assert.equal(config.normalizeDarkTint("  #abcdef  "), "#abcdef");
+    for (const bad of ["", "red", "#12345", "#1234567", "#gggggg", "#fff", null, undefined, 42]) {
+        assert.equal(config.normalizeDarkTint(bad), config.DEFAULTS.darkTint, JSON.stringify(bad));
+    }
+});

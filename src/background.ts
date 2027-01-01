@@ -21,6 +21,14 @@ function saveStates(states: TabStates): Promise<void> {
     });
 }
 
+// 会话状态的读-改-写必须串行，否则两个并发 setTabState 会互相覆盖。
+let stateQueue: Promise<void> = Promise.resolve();
+function withStateLock<T>(task: () => Promise<T>): Promise<T> {
+    const run = stateQueue.then(task, task);
+    stateQueue = run.then(() => undefined, () => undefined);
+    return run;
+}
+
 async function updateBadge(tabId: number, state: TabState): Promise<void> {
     try {
         const text = state === 'on' ? 'ON' : state === 'off' ? 'OFF' : '';
@@ -36,28 +44,34 @@ async function updateBadge(tabId: number, state: TabState): Promise<void> {
     }
 }
 
-async function setTabState(tabId: number, state: TabState): Promise<void> {
-    if (!isValidTabId(tabId) || !isTabState(state)) return;
-    const states = await getStates();
-    states[String(tabId)] = { state };
-    await saveStates(states);
-    await updateBadge(tabId, state);
+function setTabState(tabId: number, state: TabState): Promise<void> {
+    if (!isValidTabId(tabId) || !isTabState(state)) return Promise.resolve();
+    return withStateLock(async () => {
+        const states = await getStates();
+        states[String(tabId)] = { state };
+        await saveStates(states);
+        await updateBadge(tabId, state);
+    });
 }
 
-async function getTabState(tabId: unknown): Promise<TabState> {
-    if (!isValidTabId(tabId)) return 'auto';
-    const states = await getStates();
-    const record = states[String(tabId)];
-    return record && isTabState(record.state) ? record.state : 'auto';
+function getTabState(tabId: unknown): Promise<TabState> {
+    if (!isValidTabId(tabId)) return Promise.resolve('auto');
+    return withStateLock(async () => {
+        const states = await getStates();
+        const record = states[String(tabId)];
+        return record && isTabState(record.state) ? record.state : 'auto';
+    });
 }
 
-async function removeTabState(tabId: number): Promise<void> {
-    if (!isValidTabId(tabId)) return;
-    const states = await getStates();
-    const key = String(tabId);
-    if (!(key in states)) return;
-    delete states[key];
-    await saveStates(states);
+function removeTabState(tabId: number): Promise<void> {
+    if (!isValidTabId(tabId)) return Promise.resolve();
+    return withStateLock(async () => {
+        const states = await getStates();
+        const key = String(tabId);
+        if (!(key in states)) return;
+        delete states[key];
+        await saveStates(states);
+    });
 }
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {

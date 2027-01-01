@@ -41,6 +41,12 @@ export function normalizeList(text: unknown): string[] {
     return Array.from(new Set(entries));
 }
 
+export function normalizeDarkTint(value: unknown): string {
+    if (typeof value !== 'string') return DEFAULTS.darkTint;
+    const tint = value.trim();
+    return /^#[0-9a-f]{6}$/i.test(tint) ? tint.toLowerCase() : DEFAULTS.darkTint;
+}
+
 export function isExcluded(host: string, list: unknown): boolean {
     if (typeof host !== 'string' || !Array.isArray(list)) return false;
     const normalizedHost = host.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
