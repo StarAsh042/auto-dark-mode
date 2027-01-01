@@ -37,7 +37,7 @@ CI 环境（ubuntu-latest，Node 24）从 Chrome for Testing 的 `last-known-goo
 
 产物：`artifacts/visual/fixture-report.json`、`artifacts/visual/fixture-on.png`。
 
-CI 实测（运行 [53203012398](https://github.com/StarAsh042/auto-dark-mode/actions/runs/53203012398)）：Chrome for Testing 159.0.8154.112，`vis:fixture` 通过，报告 `ok=true`、`pageErrors=[]`，`visual-verification` 工件（1362 B zip，含报告与截图）已上传。
+CI 实测（运行 [53203012398](https://github.com/StarAsh042/auto-dark-mode/actions/runs/53203012398)）：Chrome for Testing 159.0.8154.112，`visual:fixture` 通过，报告 `ok=true`、`pageErrors=[]`，`visual-verification` 工件（1362 B zip，含报告与截图）已上传。
 
 ## 公开站点诊断（`npm run visual:live`，非 CI 门禁）
 
