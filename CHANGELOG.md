@@ -4,6 +4,35 @@
 
 ## [未发布]
 
+## [1.1.0] - 2027-01-01
+
+### 新增
+
+- TypeScript 源码与 esbuild 构建：`src/` 为唯一源码，`npm run build` 生成 `dist/`，`npm run pack` 按 manifest 可达性打包并校验 35,840 B 的 zip 体积预算。
+- 站点规则按主机名标签边界匹配：普通域名（如 `youtube.com`）只匹配自身与子域，`notyoutube.com` 不再误命中；`ebay.*` 等通配只匹配标签级主机，`ebayx.com` 不再误命中。
+- 单条规则内的多条 URL 行全部参与匹配（此前只取第一条），`rubydoc.info` 等站点可正常命中。
+- `manifest.json` 声明 `minimum_chrome_version: "105"`，明确支持 Chrome / Edge 105 及以上。
+- `npm run verify`（lint + typecheck + test）与 CI（Node 24）串联 lint、类型检查、测试、打包与体积门禁。
+
+### 变更
+
+- 排除列表改为域名语义：条目匹配自身及所有子域，忽略大小写，自动清理协议、路径与前导尾点；公共后缀（如 `com`、`co.uk`）会排除全部站点，设置页已加警示。
+- 站点记忆改为带时间戳的记录 `{ result, ts }`，保留 30 天、最多 500 个域名；同一结果 24 小时内不重复写入，超出上限按最近写入淘汰最旧记录；旧版字符串记录在读取时自动迁移。
+- 站点规则的 INVERT 输出改用与内容脚本一致的滤镜 id `#adm-reverse-filter`，站点反色规则不再失配。
+- 移除未引用图标 `icons/icon.svg`，`dist/` 只包含 manifest 可达的运行文件。
+
+### 修复
+
+- 设置页与内容脚本共用同一套配置归一化、排除判断、站点匹配与站点记忆逻辑，消除多处重复实现。
+- 站点规则解析不再把大写 CSS 行误判为命令；规则块顺序与 CSS 文本保持原样。
+- 内容脚本新增可选诊断日志：`chrome.storage.local` 中 `diagnostics: true` 时把错误输出到页面控制台，默认静默。
+- 背景色解析支持带 alpha 的 3/4/6/8 位 hex、legacy/modern `rgb()/rgba()`、百分比通道、`transparent`、`color(srgb ...)` 与 `oklch(...)`，提升已暗表面与高亮区域的判定覆盖。
+
+### 移除
+
+- 仓库根目录的旧版手写分发 JS（`background.js`、`content.js`、`config.js`、`options.js`、`popup.js`）与 `vendor/darkrule.js`，改由 `src/` 构建产物提供。
+- `manifest.json` 中未使用的 `host_permissions: ["<all_urls>"]`，扩展仅保留 `storage` 权限。
+
 ## [1.0.0] - 2026-12-08
 
 首个版本。

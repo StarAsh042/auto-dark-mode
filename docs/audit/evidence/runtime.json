@@ -1,0 +1,40 @@
+{
+  "browser": "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "elCount": 5035,
+  "shadowRoots": 20,
+  "initMs": 605.4,
+  "sweep": {
+    "times": [
+      3.7000000029802322,
+      3.5,
+      4.199999995529652,
+      3.100000001490116,
+      2.899999998509884
+    ],
+    "active": true,
+    "lastDark": null,
+    "shadowInjections": 20
+  },
+  "toggles": {
+    "before": {
+      "observers": 22,
+      "intervalsActive": 1,
+      "intervalsCreated": 1,
+      "intervalsCleared": 0,
+      "shadowInjections": 20
+    },
+    "after": {
+      "observers": 222,
+      "intervalsActive": 1,
+      "intervalsCreated": 11,
+      "intervalsCleared": 10,
+      "shadowInjections": 20
+    }
+  },
+  "detection": {
+    "stylePresent": true,
+    "svgPresent": true,
+    "active": true
+  },
+  "errors": []
+}

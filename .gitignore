@@ -2,7 +2,11 @@
 Thumbs.db
 *.log
 *.zip
-.idea/
-.vscode/
+.idea
+.vscode
 *.crx
 *.pem
+node_modules/
+dist/
+artifacts/
+tests/.build/

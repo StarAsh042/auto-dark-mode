@@ -58,9 +58,9 @@
     </div>
 
     <div class="row">
-        <label for="excludeList">排除以下网址（一行一个域名，精确匹配 hostname）</label>
-        <textarea id="excludeList" placeholder="例如：v.youku.com" spellcheck="false"></textarea>
-        <p class="hint">列表中的域名不会启用夜间模式。</p>
+        <label for="excludeList">排除以下网址（一行一个域名；包含该域名及其所有子域，不区分大小写）</label>
+        <textarea id="excludeList" placeholder="例如：youku.com" spellcheck="false"></textarea>
+        <p class="hint">列表中的域名及其所有子域不会启用夜间模式。注意：不要填写公共后缀（如 com、co.uk），否则会排除该后缀下的全部站点。</p>
     </div>
 
     <div class="row">
@@ -70,7 +70,7 @@
 
     <div class="row">
         <label>已记住主题的站点</label>
-        <p class="hint">扩展会记住每个站点上次的检测结果，下次访问时首屏就能选对主题，不再闪白。可随时删除单条或全部清除。</p>
+        <p class="hint">扩展会记住每个站点上次的检测结果，下次访问时首屏就能选对主题，不再闪白。记录保留 30 天，最多 500 条；可随时删除单条或全部清除。</p>
         <ul id="hostList" class="host-list"></ul>
         <button type="button" id="clearHosts" class="secondary">全部清除</button>
     </div>
@@ -80,7 +80,6 @@
         图片、视频、canvas、iframe、表情包等媒体不会被反色。
     </div>
 
-    <script src="config.js"></script>
     <script src="options.js"></script>
 </body>
 </html>
