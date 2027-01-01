@@ -48,13 +48,26 @@ export function contentEnv(options = {}) {
         stored = {},
         tabState = "auto",
         matchDark = false,
-        hostResultReply = { ok: true, changed: false }
+        hostResultReply = { ok: true, changed: false },
+        holdStorage = false
     } = options;
     const vc = new VirtualConsole();
     vc.on("jsdomError", () => {});
     const dom = new JSDOM(html, { url, runScripts: "outside-only", pretendToBeVisual: true, virtualConsole: vc });
     const w = dom.window;
     const storage = makeStorage(stored);
+    let storageReleased = !holdStorage;
+    const pendingStorageGets = [];
+    if (holdStorage) {
+        const originalGet = storage.api.local.get;
+        storage.api.local.get = (keys, cb) => {
+            if (typeof cb !== "function") return originalGet(keys);
+            originalGet(keys, (out) => {
+                if (storageReleased) cb(out);
+                else pendingStorageGets.push(() => cb(out));
+            });
+        };
+    }
     const sent = [];
     const listeners = [];
     w.chrome = {
@@ -89,6 +102,11 @@ export function contentEnv(options = {}) {
             try { if (w.__admInit) await w.__admInit.catch(() => {}); } catch (e) {}
             await new Promise((r) => setTimeout(r, 25));
             try { w.close(); } catch (e) {}
+        },
+        releaseStorage() {
+            if (storageReleased) return;
+            storageReleased = true;
+            for (const fn of pendingStorageGets.splice(0)) fn();
         }
     };
 }

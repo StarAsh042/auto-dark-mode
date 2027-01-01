@@ -180,8 +180,8 @@ test("init: cached legacy hostResults dark prevents injection and requests migra
         await e.settle();
         assert.equal(e.snapshot().active, false);
         assert.deepEqual(plain(e.sent), [
-            { type: "adm-migrate-host-results" },
-            { type: "adm-get-state" }
+            { type: "adm-get-state" },
+            { type: "adm-migrate-host-results" }
         ]);
         assert.equal(e.storage.data.hostResults["cached.example"], "dark", "content must not write storage directly");
     } finally { await e.close(); }
@@ -192,6 +192,101 @@ test("init: enabled=false in storage removes injection", async () => {
     try {
         await e.settle();
         assert.equal(e.snapshot().active, false);
+    } finally { await e.close(); }
+});
+
+const INJECTED_IDS = ["auto-dark-mode-style", "auto-dark-mode-svg", "adm-gate", "adm-backdrop"];
+const hasInjectedArtifacts = (e) => {
+    const d = e.window.document;
+    return INJECTED_IDS.some((id) => d.getElementById(id)) || !!d.querySelector("meta[name='theme-color']");
+};
+
+test("init: config-first waits for storage before any style, gate or backdrop", async () => {
+    const e = contentEnv({ html: LIGHT, holdStorage: true });
+    try {
+        await e.settle(20);
+        assert.equal(e.snapshot().active, false);
+        assert.equal(e.snapshot().gateDecided, false);
+        assert.equal(hasInjectedArtifacts(e), false, "nothing may be injected before storage resolves");
+        e.releaseStorage();
+        await e.settle();
+        assert.equal(e.snapshot().active, true);
+        assert.ok(e.window.document.getElementById("auto-dark-mode-style"));
+        assert.ok(e.window.document.getElementById("auto-dark-mode-svg"));
+    } finally { await e.close(); }
+});
+
+test("init: disabled, excluded and tab-off never inject or show gate when storage resolves", async () => {
+    const cases = [
+        { name: "disabled", opts: { stored: { enabled: false } } },
+        { name: "excluded", opts: { url: "https://sub.excluded.example/", stored: { excludeList: ["excluded.example"] } } },
+        { name: "tab-off", opts: { tabState: "off" } }
+    ];
+    for (const { name, opts } of cases) {
+        const e = contentEnv({ html: LIGHT, holdStorage: true, ...opts });
+        try {
+            const addedIds = [];
+            const w = e.window;
+            const mo = new w.MutationObserver((mutations) => {
+                for (const m of mutations) for (const n of m.addedNodes) if (n && n.nodeType === 1) addedIds.push(n.id || n.tagName);
+            });
+            mo.observe(w.document.documentElement, { childList: true, subtree: true });
+            e.releaseStorage();
+            await e.settle();
+            mo.disconnect();
+            assert.equal(e.snapshot().active, false, name + " active");
+            assert.equal(hasInjectedArtifacts(e), false, name + " has no DOM artifacts");
+            assert.equal(addedIds.filter((id) => INJECTED_IDS.includes(id) || id === "META").length, 0, name + " never injected " + addedIds.join(","));
+        } finally { await e.close(); }
+    }
+});
+
+test("init: cached dark host record skips injection after config-first decision", async () => {
+    const e = contentEnv({
+        html: LIGHT, url: "https://cached-first.example/", holdStorage: true,
+        stored: { hostResults: { "cached-first.example": { result: "dark", ts: Date.now() } } }
+    });
+    try {
+        await e.settle(20);
+        assert.equal(hasInjectedArtifacts(e), false);
+        e.releaseStorage();
+        await e.settle();
+        assert.equal(e.snapshot().active, false);
+        assert.equal(e.snapshot().lastDark, true);
+        assert.equal(e.window.document.getElementById("auto-dark-mode-style"), null);
+        assert.equal(e.window.document.getElementById("adm-gate"), null);
+    } finally { await e.close(); }
+});
+
+test("init: early tab state messages coalesce and apply after first decision", async () => {
+    const e = contentEnv({ html: LIGHT, holdStorage: true });
+    try {
+        assert.equal(e.trigger({ type: "adm-set-state", state: "on" }).ok, true);
+        assert.equal(e.trigger({ type: "adm-set-state", state: "off" }).ok, true);
+        assert.equal(e.snapshot().active, false);
+        assert.equal(e.snapshot().tabState, "auto");
+        assert.equal(hasInjectedArtifacts(e), false);
+        e.releaseStorage();
+        await e.settle(250);
+        assert.equal(e.snapshot().tabState, "off");
+        assert.equal(e.snapshot().active, false);
+        assert.equal(e.window.document.getElementById("auto-dark-mode-style"), null);
+        assert.equal(e.window.document.getElementById("adm-gate"), null);
+    } finally { await e.close(); }
+});
+
+test("init: early config-changed message applies after first decision", async () => {
+    const e = contentEnv({ html: LIGHT, holdStorage: true });
+    try {
+        e.storage.data.enabled = false;
+        e.trigger({ type: "adm-config-changed" });
+        assert.equal(hasInjectedArtifacts(e), false, "config change must not refresh before storage resolves");
+        e.releaseStorage();
+        await e.settle(250);
+        assert.equal(e.snapshot().cfg.enabled, false);
+        assert.equal(e.snapshot().active, false);
+        assert.equal(e.window.document.getElementById("auto-dark-mode-style"), null);
+        assert.equal(e.window.document.getElementById("adm-gate"), null);
     } finally { await e.close(); }
 });
 
