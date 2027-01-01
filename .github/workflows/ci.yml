@@ -37,3 +37,29 @@ jobs:
           name: auto-dark-mode-extension
           path: artifacts/auto-dark-mode-*.zip
           if-no-files-found: error
+
+      # 品牌 Chrome 137+ 忽略 --load-extension；只有四段版本号才让 setup-chrome 下载 Chrome for Testing。
+      - name: Resolve Chrome for Testing stable version
+        id: chrome-version
+        run: |
+          version=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json | jq -r ".channels.Stable.version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Chrome for Testing
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: ${{ steps.chrome-version.outputs.version }}
+
+      - name: Visual fixture (headless Chrome)
+        env:
+          BROWSER_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: npm run visual:fixture
+
+      - name: Upload visual verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-verification
+          path: artifacts/visual/
+          if-no-files-found: warn

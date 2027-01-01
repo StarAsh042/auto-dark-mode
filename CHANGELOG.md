@@ -4,6 +4,16 @@
 
 ## [未发布]
 
+### 新增
+
+- 新增 `scripts/visual-check.mjs` 与 npm 脚本：`visual:fixture` 在无头 Chromium 中加载构建后的扩展，用固定 960×640 页面验证整页反色、站点 `INVERT` 媒体与普通 `<img>` 的 `A(clamp(B(x)))` 合成，异常时非零退出；`visual:live` 访问公开站点并动态开关扩展，结果写入 `artifacts/visual/live-report.json`（非 CI 门禁）。
+- CI 在打包后安装 Chrome for Testing 并运行 `npm run visual:fixture`，始终上传 `artifacts/visual/`（截图与报告）。
+- 新增 `docs/audit/VISUAL-VERIFICATION.md`，记录浏览器版本、命令、阈值、实测指标与限制。
+
+### 变更
+
+- 修正文档中媒体「像素级还原」的表述：SVG 滤镜中间输出逐通道裁剪，饱和纯色经 `A(clamp(B(x)))` 后与原色存在偏差；中低饱和色可保持原色。fixture 使用裁剪后的参考值，live 诊断按裁剪感知模型比较不透明媒体。
+
 ### 修复
 
 - 站点记忆的全部写入（记录检测结果、迁移旧记录、设置页删除与清空）改由后台通过独立 Promise 队列串行处理；内容脚本各 frame 只发送 `adm-record-host-result` / `adm-migrate-host-results` 消息，设置页删除/清空发送 `adm-remove-host-result` / `adm-clear-host-results`，多 frame 并发写入不再互相覆盖。后台校验消息中的主机名与结果值，失败返回 `{ ok: false, error }`。

@@ -35,7 +35,7 @@
 
 - 根 `package.json` 集中 devDependencies；脚本：`build`、`build:test`、`pretest`、`test`、`lint`、`typecheck`、`verify`、`pack`。
 - `scripts/pack.mjs`：先构建，按 manifest 收集可达文件并递归解析 HTML 引用的本地脚本/样式，校验存在与版本一致；生成 `artifacts/auto-dark-mode-<version>.zip`，打印逐文件 raw/deflate 与总量；zip 超过 81,920 B 以非零退出。
-- CI 使用 Node 24：`npm ci` → `lint` → `typecheck` → `test` → `pack` → 上传 zip；不自动打 tag、推送或发布 Release。
+- CI 使用 Node 24：`npm ci` → `lint` → `typecheck` → `test` → `pack` → 上传 zip → 安装 Chrome for Testing 并运行 `visual:fixture` → 始终上传 `artifacts/visual/`；不自动打 tag、推送或发布 Release。
 - 旧审计工作区 `tools/audit` 的依赖框架与测试已迁出或删除，审计结论与证据保留在 `docs/audit/`。
 
 ### 运行时稳健性与内容脚本改进（wave 2）
@@ -80,10 +80,17 @@
 - 首轮读取完成前到达的 `adm-set-state` 与 `adm-config-changed` 只合并记录最新状态，不触发刷新；首轮决定后统一补齐。若补齐后不再注入，立即撤掉尚未显示完的覆盖层与垫底背景。
 - 权衡：禁用、排除或标签关闭只闪原页面，不会先出现暗色；启用且首次访问浅色页面在存储读取完成前可能短暂保持原浅色（白闪）。产品评审选择优先保证不误注入暗色。
 
+### 视觉验证（1.2.2）
+
+- 用两层验证替代 D9 的人工真机像素对比：`visual:fixture` 是 CI 门禁，拦截 `https://www.bilibili.com/` 返回固定 960×640 页面，断言根反色、站点 `INVERT` `.img-icon` 与普通 `<img>`/`img.media` 的像素结果；`visual:live` 是公开站点诊断，不阻断 CI。
+- 统一按实际渲染管线 `A(clamp(B(x)))` 建立期望值：fixture 用实测裁剪参考断言纯红/纯蓝媒体，live 用裁剪感知模型逐像素比较不透明媒体，并要求页面整体亮度下降与图片矩形漂移不超过 2px。
+- live 只选稳定且不透明的图片：前置两次截图基线 MAE ≤2、差异像素占比 ≤0.03；再隐藏元素截背景，要求内容覆盖背景 ≥90%（排除透出页面背景的透明 Logo），动态开启扩展后重试一次布局漂移。目标为公开站点（优先哔哩哔哩热门与新浪），至少 2 个通过；因网络/页面布局/登录弹窗/轮播动画造成的失败只记录，不作发布门禁。
+- 已知边界：fixture 与 live 均使用默认主色调 `#1a1a1a`；live 不覆盖透明媒体、CSS 背景图、iframe、Shadow DOM 与自定义主色调，只证明代表性真实页面的整页反色与不透明媒体合成。
+
 ## 暂缓与后续
 
 - 运行时稳定与性能：S2 首屏闪烁已按「配置优先」采纳（1.2.2），权衡见上节；不保留旧同步默认注入路径。
 - 检测质量：S5 采样偏差评估需要真实站点语料，暂缓。
 - 兼容性与运维：Firefox 兼容、i18n 暂缓。
-- D9 仅做规则输出与 id 一致性验证，未做真机像素级对比。
+- D9 已由 `visual:fixture`（CI）与 `visual:live`（诊断）覆盖到默认主色调下的真实无头浏览器渲染；饱和纯色仍受浏览器中间裁剪影响，像素级保真并非目标。
 - 生产包 minify 后仍受 zip 预算约束；若未来站点规则显著增长，优先评审规则数据裁剪或外部数据加载，而非放宽预算。

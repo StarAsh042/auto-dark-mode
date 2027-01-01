@@ -1,7 +1,7 @@
 {
   "name": "auto-dark-mode",
   "private": true,
-  "version": "1.2.1",
+  "version": "1.2.2",
   "type": "module",
   "description": "Auto Dark Mode Chrome MV3 extension",
   "scripts": {
@@ -13,7 +13,9 @@
     "typecheck": "tsc --noEmit",
     "verify": "npm run lint && npm run typecheck && npm test",
     "pack": "node scripts/pack.mjs",
-    "smoke": "node scripts/smoke-edge.mjs"
+    "smoke": "node scripts/smoke-edge.mjs",
+    "visual:fixture": "node scripts/visual-check.mjs fixture",
+    "visual:live": "node scripts/visual-check.mjs live"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

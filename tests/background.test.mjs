@@ -177,7 +177,8 @@ test("concurrent set and remove keep storage consistent", async () => {
     const setting = b.send({ type: "adm-set-state", tabId: 7, state: "off" });
     b.rem[0](5);
     await setting;
-    await new Promise((r) => setTimeout(r, 40));
+    // 后发的排队读取会等 removeTabState 的保存完成，避免固定延时在慢机器上误报。
+    assert.deepEqual(JSON.parse(JSON.stringify(await b.send({ type: "adm-get-tab-state", tabId: 5 }))), { state: "auto" });
     assert.deepEqual(JSON.parse(JSON.stringify(b.session.data.tabStates)), { 7: { state: "off" } });
 });
 
