@@ -125,3 +125,27 @@ test("corrupt stored tab state falls back to auto", async () => {
     assert.deepEqual(JSON.parse(JSON.stringify(await b.send({ type: "adm-get-tab-state", tabId: 5 }))), { state: "auto" });
     assert.deepEqual(JSON.parse(JSON.stringify(await b.send({ type: "adm-get-state" }, { tab: { id: 5 } }))), { state: "auto" });
 });
+
+test("concurrent adm-set-state calls serialize without losing updates", async () => {
+    const b = loadBackground({ delayed: true });
+    const first = b.send({ type: "adm-set-state", tabId: 5, state: "on" });
+    const second = b.send({ type: "adm-set-state", tabId: 6, state: "off" });
+    const [res1, res2] = await Promise.all([first, second]);
+    assert.deepEqual(JSON.parse(JSON.stringify(res1)), { ok: true });
+    assert.deepEqual(JSON.parse(JSON.stringify(res2)), { ok: true });
+    assert.deepEqual(JSON.parse(JSON.stringify(b.session.data.tabStates)), {
+        5: { state: "on" }, 6: { state: "off" }
+    });
+    assert.equal(b.badges[5], "ON");
+    assert.equal(b.badges[6], "OFF");
+});
+
+test("concurrent set and remove keep storage consistent", async () => {
+    const b = loadBackground({ delayed: true });
+    await b.send({ type: "adm-set-state", tabId: 5, state: "on" });
+    const setting = b.send({ type: "adm-set-state", tabId: 7, state: "off" });
+    b.rem[0](5);
+    await setting;
+    await new Promise((r) => setTimeout(r, 40));
+    assert.deepEqual(JSON.parse(JSON.stringify(b.session.data.tabStates)), { 7: { state: "off" } });
+});

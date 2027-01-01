@@ -1,4 +1,4 @@
-import { DEFAULTS, loadConfig, saveConfig, normalizeList } from '../shared/config';
+import { DEFAULTS, loadConfig, saveConfig, normalizeList, normalizeDarkTint } from '../shared/config';
 import { HOST_RESULTS_KEY, normalizeHostResults, needsHostResultsMigration } from '../shared/hostResults';
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
@@ -53,7 +53,7 @@ function loadHosts(): void {
 
 function renderTint(value: string): void {
     const input = $('darkTint') as HTMLInputElement;
-    const tint = value || DEFAULTS.darkTint;
+    const tint = normalizeDarkTint(value);
     input.value = tint;
     $('darkTintValue').textContent = tint;
     const preview = document.querySelector('.tint-preview') as HTMLElement | null;
@@ -71,7 +71,7 @@ function renderTint(value: string): void {
     });
 
     $('save').addEventListener('click', async () => {
-        const darkTint = ($('darkTint') as HTMLInputElement).value || DEFAULTS.darkTint;
+        const darkTint = normalizeDarkTint(($('darkTint') as HTMLInputElement).value);
         renderTint(darkTint);
         await saveConfig({
             enabled: ($('enabled') as HTMLInputElement).checked,

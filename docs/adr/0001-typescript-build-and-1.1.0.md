@@ -47,6 +47,11 @@
 - S3：`setupObservers` 与 Shadow DOM observer 在 `active` 时监听 `class/style/data-theme/data-color-mode/color-scheme` 属性变化，收集受影响元素后调用 `reclassifyElement`：目标元素按当前 computed style 重新计算，类变化时同时重算其后代。分类是幂等的，只增删差异类。
 - S9：`removeDark` 在断开 observer、移除注入节点后，清理 document 与各 shadow root 上的 `adm-media-bg`、`adm-dark-surface`、`adm-host-reverse`、`adm-dim-surface`、`adm-scrim`，并重置 scanned WeakSet，下一次启用会重新扫描。
 
+### 并发与配置校验（wave 3）
+
+- S1：后台标签页状态的读改写全部经过同一 Promise 队列 `withStateLock`，`adm-set-state`、读取与 `tabs.onRemoved` 清理不会并发覆盖；徽标更新也在锁内按顺序执行。
+- S6：`normalizeDarkTint` 只接受 `#rrggbb`（忽略首尾空白与大小写，回存小写），非法存储值显示/使用 `#1a1a1a`；设置页保存前归一化。
+
 ## 暂缓与后续
 
 - 运行时稳定与性能：S2 首屏闪烁暂缓。阶段 0 用默认 enabled 同步注入是防白闪的产品权衡；改为等待存储会让禁用用户不闪暗色，但会让启用用户首帧闪白，需产品决策。

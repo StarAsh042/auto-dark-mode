@@ -28,6 +28,7 @@
 - 内容脚本新增可选诊断日志：`chrome.storage.local` 中 `diagnostics: true` 时把错误输出到页面控制台，默认静默。
 - Shadow DOM 注入改为事件驱动：活动期间使用 `attachShadow` 钩子与 MutationObserver 待扫集合合批，不再有每秒全量扫描；observer 按 root 复用并在关闭或清理时断开、恢复原钩子。
 - 后台、弹窗与内容脚本校验标签页状态值，非法的 `state` 不再写入存储或覆盖当前页状态；损坏的存储记录按 `auto` 读取。
+- 后台标签页状态的读改写串行化，并发切换或标签关闭时不再丢失更新；设置页校验暗色主色调，仅接受 `#rrggbb` 并归一化为小写，非法值回退默认。
 - 内容脚本在 SPA 修改 class/style 等属性时重新判定受影响节点及子树的媒体背景/暗色表面分类；关闭时移除全部 `adm-*` 分类类并清空扫描缓存，再次开启重新扫描。
 - 背景色解析支持带 alpha 的 3/4/6/8 位 hex、legacy/modern `rgb()/rgba()`、百分比通道、`transparent`、`color(srgb ...)` 与 `oklch(...)`，提升已暗表面与高亮区域的判定覆盖。
 
