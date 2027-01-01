@@ -1,6 +1,6 @@
 import { DEFAULTS, loadConfig, isExcluded } from '../shared/config';
 import { FILTER_IDS, STYLE_ID, SVG_ID, SHADOW_STYLE_ID } from '../shared/filters';
-import { HOST_RESULTS_KEY, normalizeHostResults, needsHostResultsMigration, upsertHostResult } from '../shared/hostResults';
+import { HOST_RESULTS_KEY, normalizeHostResults, needsHostResultsMigration } from '../shared/hostResults';
 import { darkModeRule } from './darkrule/matcher';
 import { isTabState } from '../shared/types';
 import type { Config, TabState, Color, Rgb } from '../shared/types';
@@ -869,15 +869,27 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
 
     // 记住每个站点上次的检测结果：再次访问时 document_start 就能决定是否注入，
     // 彻底消除暗色页面首屏闪白。
-    function recordHostResult(dark: boolean): void {
+    // 写入由后台串行执行，这里只发送消息，避免多 frame 并发覆盖。
+    function sendHostMessage(msg: Record<string, unknown>, context: string): void {
         try {
-            chrome.storage.local.get(HOST_CACHE_KEY, (obj) => {
-                const value = dark ? 'dark' : 'light';
-                const raw = obj && obj[HOST_CACHE_KEY];
-                const { map, changed } = upsertHostResult(raw, location.host, value, Date.now());
-                if (changed) chrome.storage.local.set({ [HOST_CACHE_KEY]: map });
+            chrome.runtime.sendMessage(msg, (res) => {
+                if (chrome.runtime.lastError) {
+                    reportError(context, chrome.runtime.lastError.message || 'runtime error');
+                    return;
+                }
+                if (!res || res.ok !== true) {
+                    reportError(context, res && res.error ? res.error : 'no response');
+                }
             });
-        } catch (e) { reportError('record host result', e); }
+        } catch (e) { reportError(context, e); }
+    }
+
+    function recordHostResult(dark: boolean): void {
+        sendHostMessage({
+            type: 'adm-record-host-result',
+            host: location.host,
+            result: dark ? 'dark' : 'light'
+        }, 'record host result');
     }
 
     function applyDetection(result: { dark: boolean; votes: number }): void {
@@ -1133,7 +1145,7 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         const rawHostResults = stored[HOST_CACHE_KEY];
         const hostCache = normalizeHostResults(rawHostResults, Date.now());
         if (needsHostResultsMigration(rawHostResults, hostCache)) {
-            try { chrome.storage.local.set({ [HOST_CACHE_KEY]: hostCache }); } catch (e) { reportError('migrate host results', e); }
+            sendHostMessage({ type: 'adm-migrate-host-results' }, 'migrate host results');
         }
         const hostRecord = hostCache[location.host];
         if (tabState === 'auto' && cfg.skipWhenDark && hostRecord && hostRecord.result === 'dark') {

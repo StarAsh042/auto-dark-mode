@@ -158,7 +158,10 @@ test("init: light page gets style, svg, theme-color and active=true", async () =
         assert.ok(e.window.document.getElementById("auto-dark-mode-svg"));
         const meta = e.window.document.querySelector("meta[name='theme-color']");
         assert.equal(meta.getAttribute("content"), "#1a1a1a");
-        assert.deepEqual(plain(e.sent), [{ type: "adm-get-state" }]);
+        assert.deepEqual(plain(e.sent), [
+            { type: "adm-get-state" },
+            { type: "adm-record-host-result", host: "light.example", result: "light" }
+        ]);
     } finally { await e.close(); }
 });
 
@@ -171,15 +174,16 @@ test("init: already-dark page is skipped when skipWhenDark is on", async () => {
     } finally { await e.close(); }
 });
 
-test("init: cached legacy hostResults dark prevents injection and migrates to a record", async () => {
+test("init: cached legacy hostResults dark prevents injection and requests migration", async () => {
     const e = contentEnv({ html: LIGHT, url: "https://cached.example/", stored: { hostResults: { "cached.example": "dark" } } });
     try {
         await e.settle();
         assert.equal(e.snapshot().active, false);
-        const rec = e.storage.data.hostResults["cached.example"];
-        assert.equal(typeof rec, "object");
-        assert.equal(rec.result, "dark");
-        assert.equal(typeof rec.ts, "number");
+        assert.deepEqual(plain(e.sent), [
+            { type: "adm-migrate-host-results" },
+            { type: "adm-get-state" }
+        ]);
+        assert.equal(e.storage.data.hostResults["cached.example"], "dark", "content must not write storage directly");
     } finally { await e.close(); }
 });
 
@@ -272,39 +276,38 @@ test("shadow root: injectIntoShadow adds style + filter svg; clearShadowStyles r
     } finally { await e.close(); }
 });
 
-test("init: expired cached dark record is dropped; light page gets injected and records fresh light", async () => {
+test("init: expired cached dark record is ignored; light page gets injected and sends fresh light record", async () => {
     const url = "https://expired.example/";
     const expiredTs = Date.now() - 2592000000 - 1000;
     const e = contentEnv({ html: LIGHT, url, stored: { hostResults: { "expired.example": { result: "dark", ts: expiredTs } } } });
     try {
         await e.settle();
         assert.equal(e.snapshot().active, true);
-        const rec = e.storage.data.hostResults["expired.example"];
-        assert.equal(rec.result, "light");
-        assert.ok(rec.ts > expiredTs);
+        assert.ok(e.sent.some((m) => m.type === "adm-record-host-result" && m.host === "expired.example" && m.result === "light"));
+        assert.ok(e.sent.some((m) => m.type === "adm-migrate-host-results"));
+        assert.equal(e.storage.data.hostResults["expired.example"].result, "dark", "content must not write storage directly");
     } finally { await e.close(); }
 });
 
-test("content: records light hostResult on detection; unchanged result within 24h preserves ts", async () => {
+test("content: sends light hostResult message on detection without touching storage", async () => {
     const url = "https://throttle.example/";
     const oldTs = Date.now() - 1000;
     const e = contentEnv({ html: LIGHT, url, stored: { hostResults: { "throttle.example": { result: "light", ts: oldTs } } } });
     try {
         await e.settle();
-        assert.equal(e.storage.data.hostResults["throttle.example"].result, "light");
+        assert.ok(e.sent.some((m) => m.type === "adm-record-host-result" && m.host === "throttle.example" && m.result === "light"));
         assert.equal(e.storage.data.hostResults["throttle.example"].ts, oldTs);
     } finally { await e.close(); }
 });
 
-test("content: same light result after 24h refreshes ts", async () => {
+test("content: sends light hostResult message when cached record is older than 24h", async () => {
     const url = "https://refresh.example/";
     const oldTs = Date.now() - 86400000 - 5000;
     const e = contentEnv({ html: LIGHT, url, stored: { hostResults: { "refresh.example": { result: "light", ts: oldTs } } } });
     try {
         await e.settle();
-        const rec = e.storage.data.hostResults["refresh.example"];
-        assert.equal(rec.result, "light");
-        assert.ok(rec.ts > oldTs);
+        assert.ok(e.sent.some((m) => m.type === "adm-record-host-result" && m.host === "refresh.example" && m.result === "light"));
+        assert.equal(e.storage.data.hostResults["refresh.example"].ts, oldTs);
     } finally { await e.close(); }
 });
 

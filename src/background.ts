@@ -1,5 +1,12 @@
 import { isTabState } from './shared/types';
 import type { TabState } from './shared/types';
+import {
+    HOST_RESULTS_KEY,
+    isHostResultValue,
+    normalizeHostResults,
+    needsHostResultsMigration,
+    upsertHostResult
+} from './shared/hostResults';
 
 const STATE_KEY = 'tabStates';
 type TabRecord = { state?: unknown };
@@ -27,6 +34,105 @@ function withStateLock<T>(task: () => Promise<T>): Promise<T> {
     const run = stateQueue.then(task, task);
     stateQueue = run.then(() => undefined, () => undefined);
     return run;
+}
+
+type HostResultsReply = { ok: true; changed: boolean } | { ok: false; error: string };
+
+function getLocalHostResults(): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+        try {
+            chrome.storage.local.get(HOST_RESULTS_KEY, (obj) => {
+                if (chrome.runtime.lastError) {
+                    reject(new Error(chrome.runtime.lastError.message || 'storage read failed'));
+                    return;
+                }
+                resolve((obj as Record<string, unknown> | undefined)?.[HOST_RESULTS_KEY]);
+            });
+        } catch (e) {
+            reject(e);
+        }
+    });
+}
+
+function setLocalHostResults(map: Record<string, unknown>): Promise<void> {
+    return new Promise((resolve, reject) => {
+        try {
+            chrome.storage.local.set({ [HOST_RESULTS_KEY]: map }, () => {
+                if (chrome.runtime.lastError) {
+                    reject(new Error(chrome.runtime.lastError.message || 'storage write failed'));
+                    return;
+                }
+                resolve();
+            });
+        } catch (e) {
+            reject(e);
+        }
+    });
+}
+
+// 站点记忆的写入统一由后台串行执行：内容脚本、设置页和多个 frame 只发消息，
+// 避免并发的「读取-修改-写回」互相覆盖。
+let hostResultsQueue: Promise<void> = Promise.resolve();
+function withHostResultsLock<T>(task: () => Promise<T>): Promise<T> {
+    const run = hostResultsQueue.then(task, task);
+    hostResultsQueue = run.then(() => undefined, () => undefined);
+    return run;
+}
+
+function isValidHost(host: unknown): host is string {
+    return typeof host === 'string' && host.trim().length > 0;
+}
+
+function handleHostResultsMessage(msg: any): Promise<HostResultsReply> | null {
+    if (msg.type === 'adm-record-host-result') {
+        if (!isValidHost(msg.host)) return Promise.resolve({ ok: false, error: 'invalid-host' });
+        if (!isHostResultValue(msg.result)) return Promise.resolve({ ok: false, error: 'invalid-result' });
+        const host = msg.host;
+        const result = msg.result;
+        return withHostResultsLock(async () => {
+            const raw = await getLocalHostResults();
+            const { map, changed } = upsertHostResult(raw, host, result, Date.now());
+            if (changed) await setLocalHostResults(map);
+            return { ok: true, changed };
+        });
+    }
+
+    if (msg.type === 'adm-remove-host-result') {
+        if (!isValidHost(msg.host)) return Promise.resolve({ ok: false, error: 'invalid-host' });
+        const host = msg.host;
+        return withHostResultsLock(async () => {
+            const raw = await getLocalHostResults();
+            const map = normalizeHostResults(raw, Date.now());
+            const exists = Object.prototype.hasOwnProperty.call(map, host);
+            if (!exists && !needsHostResultsMigration(raw, map)) return { ok: true, changed: false };
+            delete map[host];
+            await setLocalHostResults(map);
+            return { ok: true, changed: true };
+        });
+    }
+
+    if (msg.type === 'adm-clear-host-results') {
+        return withHostResultsLock(async () => {
+            const raw = await getLocalHostResults();
+            const isEmpty = raw === undefined || raw === null ||
+                (typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw as object).length === 0);
+            if (isEmpty) return { ok: true, changed: false };
+            await setLocalHostResults({});
+            return { ok: true, changed: true };
+        });
+    }
+
+    if (msg.type === 'adm-migrate-host-results') {
+        return withHostResultsLock(async () => {
+            const raw = await getLocalHostResults();
+            const map = normalizeHostResults(raw, Date.now());
+            if (!needsHostResultsMigration(raw, map)) return { ok: true, changed: false };
+            await setLocalHostResults(map);
+            return { ok: true, changed: true };
+        });
+    }
+
+    return null;
 }
 
 async function updateBadge(tabId: number, state: TabState): Promise<void> {
@@ -86,6 +192,14 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 chrome.runtime.onMessage.addListener((msg: any, sender: chrome.runtime.MessageSender, reply: (res: any) => void) => {
     if (!msg) return;
+
+    const hostTask = handleHostResultsMessage(msg);
+    if (hostTask) {
+        hostTask
+            .then((res) => reply(res))
+            .catch(() => reply({ ok: false, error: 'storage-error' }));
+        return true;
+    }
 
     if (msg.type === 'adm-get-state') {
         const tabId = sender.tab && sender.tab.id;

@@ -5,14 +5,14 @@ export const HOST_RESULT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const HOST_RESULT_TOUCH_MS = 24 * 60 * 60 * 1000;
 export const MAX_HOST_RESULTS = 500;
 
-function isResultValue(value: unknown): value is HostResultValue {
+export function isHostResultValue(value: unknown): value is HostResultValue {
     return value === 'dark' || value === 'light';
 }
 
 function isRecord(value: unknown, now: number): value is HostResultRecord {
     if (!value || typeof value !== 'object') return false;
     const rec = value as { result?: unknown; ts?: unknown };
-    if (!isResultValue(rec.result) || typeof rec.ts !== 'number' || !Number.isFinite(rec.ts)) return false;
+    if (!isHostResultValue(rec.result) || typeof rec.ts !== 'number' || !Number.isFinite(rec.ts)) return false;
     return rec.ts > now - HOST_RESULT_TTL_MS;
 }
 
@@ -30,7 +30,7 @@ export function normalizeHostResults(raw: unknown, now: number = Date.now()): Ho
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
     for (const [host, value] of Object.entries(raw as Record<string, unknown>)) {
         if (!host) continue;
-        if (isResultValue(value)) {
+        if (isHostResultValue(value)) {
             // Legacy string entries recorded before TTL support: treat as fresh from upgrade time.
             out[host] = { result: value, ts: now };
         } else if (isRecord(value, now)) {

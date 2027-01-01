@@ -47,7 +47,8 @@ export function contentEnv(options = {}) {
         url = "https://light.example/",
         stored = {},
         tabState = "auto",
-        matchDark = false
+        matchDark = false,
+        hostResultReply = { ok: true, changed: false }
     } = options;
     const vc = new VirtualConsole();
     vc.on("jsdomError", () => {});
@@ -61,7 +62,10 @@ export function contentEnv(options = {}) {
         runtime: {
             sendMessage(msg, cb) {
                 sent.push(msg);
-                if (msg && msg.type === "adm-get-state" && cb) cb({ state: tabState });
+                if (msg && typeof cb === "function") {
+                    if (msg.type === "adm-get-state") cb({ state: tabState });
+                    else if (msg.type === "adm-record-host-result" || msg.type === "adm-migrate-host-results") cb(hostResultReply);
+                }
             },
             onMessage: { addListener(fn) { listeners.push(fn); } }
         }
@@ -87,4 +91,47 @@ export function contentEnv(options = {}) {
             try { w.close(); } catch (e) {}
         }
     };
+}
+
+// Loads the real dist/background.js into a jsdom window so popup/options tests
+// exercise the real background host-results service through runtime messaging.
+export function attachBackground(window, storage) {
+    const w = window;
+    const msgListeners = [];
+    const sent = [];
+    const runtime = {
+        lastError: undefined,
+        onMessage: { addListener(fn) { msgListeners.push(fn); } },
+        sendMessage(msg, cb) {
+            sent.push(msg);
+            let replied = false;
+            const reply = (res) => { if (replied) return; replied = true; if (cb) cb(res); };
+            let handled = false;
+            for (const fn of msgListeners) {
+                if (fn(msg, {}, reply) === true) handled = true;
+            }
+            if (!handled && !replied && cb) cb(undefined);
+        }
+    };
+    const sessionData = {};
+    const session = {
+        get(key, cb) { cb({ [key]: sessionData[key] }); },
+        set(obj, cb) { Object.assign(sessionData, obj); if (cb) cb(); }
+    };
+    const tabs = {
+        onUpdated: { addListener() {} },
+        onRemoved: { addListener() {} },
+        query(q, cb) { cb([]); },
+        sendMessage() { return Promise.resolve(); }
+    };
+    const action = {
+        setBadgeText() { return Promise.resolve(); },
+        setBadgeBackgroundColor() { return Promise.resolve(); }
+    };
+    w.chrome = {
+        storage: { local: storage.api.local, session, onChanged: storage.api.onChanged },
+        runtime, tabs, action
+    };
+    w.eval(read("dist/background.js"));
+    return { sessionData, sent };
 }
