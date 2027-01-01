@@ -1,3 +1,4 @@
+import { isTabState } from './shared/types';
 import type { TabState } from './shared/types';
 
 const STATE_KEY = 'tabStates';
@@ -36,7 +37,7 @@ async function updateBadge(tabId: number, state: TabState): Promise<void> {
 }
 
 async function setTabState(tabId: number, state: TabState): Promise<void> {
-    if (!isValidTabId(tabId)) return;
+    if (!isValidTabId(tabId) || !isTabState(state)) return;
     const states = await getStates();
     states[String(tabId)] = { state };
     await saveStates(states);
@@ -47,7 +48,7 @@ async function getTabState(tabId: unknown): Promise<TabState> {
     if (!isValidTabId(tabId)) return 'auto';
     const states = await getStates();
     const record = states[String(tabId)];
-    return record && typeof record.state === 'string' ? record.state as TabState : 'auto';
+    return record && isTabState(record.state) ? record.state : 'auto';
 }
 
 async function removeTabState(tabId: number): Promise<void> {
@@ -94,6 +95,10 @@ chrome.runtime.onMessage.addListener((msg: any, sender: chrome.runtime.MessageSe
     if (msg.type === 'adm-set-state') {
         if (!isValidTabId(msg.tabId)) {
             reply({ ok: false, error: 'invalid-tab-id' });
+            return;
+        }
+        if (!isTabState(msg.state)) {
+            reply({ ok: false, error: 'invalid-state' });
             return;
         }
         setTabState(msg.tabId, msg.state)

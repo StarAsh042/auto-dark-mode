@@ -2,6 +2,7 @@ import { DEFAULTS, loadConfig, isExcluded } from '../shared/config';
 import { FILTER_IDS, STYLE_ID, SVG_ID, SHADOW_STYLE_ID } from '../shared/filters';
 import { HOST_RESULTS_KEY, normalizeHostResults, needsHostResultsMigration, upsertHostResult } from '../shared/hostResults';
 import { darkModeRule } from './darkrule/matcher';
+import { isTabState } from '../shared/types';
 import type { Config, TabState, Color, Rgb } from '../shared/types';
 
     const BG_MEDIA_CLASS = 'adm-media-bg';
@@ -129,11 +130,15 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
     let bodyReady = false;
     let lastDark: boolean | null = null;
     let recheckTimer: number | undefined;
+    let shadowTimer: number | undefined;
     let originalThemeColor: string | null = null;
     let diagnosticsEnabled = false;
+    let attachShadowRestore: (() => void) | null = null;
 
-    const scanned = new WeakSet<Element>();
+    let scanned = new WeakSet<Element>();
     const shadowInjections: Array<{ shadowRoot: ShadowRoot; svg: Element; style: Element }> = [];
+    const shadowObservers = new WeakMap<ShadowRoot, MutationObserver>();
+    let shadowObserverCount = 0;
 
     function reportError(context: string, error: unknown): void {
         if (diagnosticsEnabled && typeof console !== 'undefined') {
@@ -267,9 +272,51 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
     // ---------- Shadow DOM 支持 ----------
     // 文档级样式穿不进 shadow root；且 url(#id) 只在各自 tree scope 内解析，
     // 所以每个 shadow root 都要自带一份滤镜定义和样式。
+    function disconnectShadowObserver(shadowRoot: ShadowRoot): void {
+        const observer = shadowObservers.get(shadowRoot);
+        if (!observer) return;
+        observer.disconnect();
+        shadowObservers.delete(shadowRoot);
+        shadowObserverCount--;
+    }
+
+    function prepareShadowRoot(shadowRoot: ShadowRoot): void {
+        injectIntoShadow(shadowRoot);
+        injectShadowStyles(shadowRoot);
+    }
+
+    function observeShadow(shadowRoot: ShadowRoot): void {
+        if (shadowObservers.has(shadowRoot)) return;
+        try {
+            const observer = new MutationObserver((mutations) => {
+                if (!active) return;
+                let childList = false;
+                const dirty = new Set<Element>();
+                for (const m of mutations) {
+                    if (m.type === 'childList') childList = true;
+                    else if (m.type === 'attributes' && m.target.nodeType === 1) dirty.add(m.target as Element);
+                }
+                if (childList) prepareShadowRoot(shadowRoot);
+                for (const el of dirty) reclassifyElement(el);
+            });
+            observer.observe(shadowRoot, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode', 'color-scheme']
+            });
+            shadowObservers.set(shadowRoot, observer);
+            shadowObserverCount++;
+        } catch (e) {
+            reportError('observe shadow root', e);
+        }
+    }
+
     function injectIntoShadow(shadowRoot: ShadowRoot): void {
         if (!shadowRoot || !shadowRoot.querySelector) return;
         if (shadowRoot.querySelector('#' + SHADOW_STYLE_ID)) return;
+        disconnectShadowObserver(shadowRoot);
+
         const svg = createFilterSvg();
         svg.removeAttribute('id');
         svg.setAttribute('data-adm-shadow', '1');
@@ -281,7 +328,12 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         shadowRoot.appendChild(style);
 
         shadowInjections.push({ shadowRoot, svg, style });
+        observeShadow(shadowRoot);
     }
+
+    const CLASSIFICATION_CLASSES = [
+        HOST_REVERSE_CLASS, BG_MEDIA_CLASS, SCRIM_CLASS, DARK_SURFACE_CLASS, DIM_SURFACE_CLASS
+    ];
 
     function hasAncestorClass(el: Element, cls: string): boolean {
         const parent = el.parentElement;
@@ -381,6 +433,29 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         }
     }
 
+    function reclassifyElement(el: Element): void {
+        if (!active || !el || el.nodeType !== 1) return;
+        const changed = classifyElement(el);
+        scanned.add(el);
+        if (!changed) return;
+        let nodes;
+        try { nodes = el.querySelectorAll('*'); } catch (e) { return; }
+        for (const child of nodes) {
+            if (child.nodeType !== 1) continue;
+            classifyElement(child);
+            scanned.add(child);
+        }
+    }
+
+    function clearMediaClasses(scope: ParentNode): void {
+        let nodes;
+        try { nodes = scope.querySelectorAll('*'); } catch (e) { return; }
+        for (const el of nodes) {
+            if (el.nodeType !== 1) continue;
+            for (const cls of CLASSIFICATION_CLASSES) el.classList.remove(cls);
+        }
+    }
+
     function injectShadowStyles(scope: ParentNode = document): void {
         if (!active) return;
         const source = scope || document;
@@ -399,8 +474,78 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         markBackgroundMedia(source);
     }
 
+    const pendingNodes = new Set<Node>();
+
+    function processNewNode(node: Node): void {
+        if (!node || node.nodeType !== 1) return;
+        const target = node as Element;
+        if (target.shadowRoot) prepareShadowRoot(target.shadowRoot);
+        if (target.querySelectorAll) {
+            target.querySelectorAll('*').forEach((el) => {
+                if (el.shadowRoot) prepareShadowRoot(el.shadowRoot);
+            });
+            markBackgroundMedia(target);
+        }
+    }
+
+    function scheduleShadowScan(nodes?: ArrayLike<Node> | null): void {
+        if (nodes && nodes.length) {
+            for (const node of Array.from(nodes)) pendingNodes.add(node);
+        }
+        clearTimeout(shadowTimer);
+        shadowTimer = setTimeout(() => {
+            if (!active) {
+                pendingNodes.clear();
+                return;
+            }
+            const batch = Array.from(pendingNodes);
+            pendingNodes.clear();
+            batch.forEach(processNewNode);
+        }, 200);
+    }
+
+    // attachShadow 发生在节点插入之后时 MutationObserver 看不到；在启用期间
+    // 观察 Element.prototype.attachShadow，只对新挂载的 root 做一次定向注入。
+    function installAttachShadowHook(): void {
+        if (attachShadowRestore) return;
+        const proto = Element.prototype as Element & { attachShadow?: (init: ShadowRootInit) => ShadowRoot };
+        const original = proto.attachShadow;
+        if (typeof original !== 'function') return;
+        const hooked = function (this: Element, init: ShadowRootInit): ShadowRoot {
+            const shadowRoot = original.call(this, init);
+            try {
+                if (active) {
+                    Promise.resolve().then(() => {
+                        if (active) prepareShadowRoot(shadowRoot);
+                    }).catch((e) => reportError('inject attached shadow root', e));
+                }
+            } catch (e) {
+                reportError('attachShadow hook', e);
+            }
+            return shadowRoot;
+        };
+        try {
+            proto.attachShadow = hooked;
+            attachShadowRestore = () => {
+                if (proto.attachShadow === hooked) proto.attachShadow = original;
+            };
+        } catch (e) {
+            reportError('install attachShadow hook', e);
+        }
+    }
+
+    function removeAttachShadowHook(): void {
+        const restore = attachShadowRestore;
+        attachShadowRestore = null;
+        if (restore) {
+            try { restore(); } catch (e) { reportError('restore attachShadow hook', e); }
+        }
+    }
+
     function clearShadowStyles() {
+        removeAttachShadowHook();
         shadowInjections.forEach((item) => {
+            disconnectShadowObserver(item.shadowRoot);
             if (item.svg && item.svg.remove) item.svg.remove();
             if (item.style && item.style.remove) item.style.remove();
         });
@@ -420,12 +565,14 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         if (originalThemeColor === null) originalThemeColor = readThemeColor();
         setThemeColor(cfg.darkTint || DEFAULTS.darkTint);
         active = true;
+        installAttachShadowHook();
         injectShadowStyles();
     }
 
     function removeDark() {
         if (!active) return;
         active = false;
+        const shadowRoots = shadowInjections.map((item) => item.shadowRoot);
         clearShadowStyles();
         const svg = document.getElementById(SVG_ID);
         if (svg) svg.remove();
@@ -433,6 +580,10 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         if (style) style.remove();
         // 原始没有 meta 时传 null 以移除我们添加的 meta
         setThemeColor(originalThemeColor);
+        clearMediaClasses(document);
+        for (const shadowRoot of shadowRoots) clearMediaClasses(shadowRoot);
+        // 撤销分类后重新启用时需要从头扫描，确保新状态重新分类
+        scanned = new WeakSet<Element>();
     }
 
     // ---------- 暗色检测 ----------
@@ -756,7 +907,7 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
             return new Promise<TabState>((resolve) => {
                 chrome.runtime.sendMessage({ type: 'adm-get-state' }, (res) => {
                     const state = res && res.state;
-                    resolve(state || 'auto');
+                    resolve(isTabState(state) ? state : 'auto');
                 });
             });
         } catch (e) {
@@ -807,7 +958,8 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
                 refresh();
             }
             let relevant = false;
-            let childListChanged = false;
+            const added: Node[] = [];
+            const dirty = new Set<Element>();
             for (const m of mutations) {
                 if (m.type === 'attributes') {
                     const target = m.target;
@@ -817,15 +969,21 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
                             attr === 'data-theme' || attr === 'data-color-mode' || attr === 'color-scheme') {
                             relevant = true;
                         }
+                    } else if (active && target.nodeType === 1) {
+                        dirty.add(target as Element);
                     }
                 } else if (m.type === 'childList') {
                     relevant = true;
-                    childListChanged = true;
+                    for (const n of m.addedNodes) added.push(n);
                 }
             }
             if (relevant) {
                 scheduleRecheck();
-                if (active && childListChanged) injectShadowStyles();
+                if (active && added.length) scheduleShadowScan(added);
+            }
+            if (active) {
+                // SPA 通过切换 class/style 改背景时，重新计算受影响元素及其子树的分类
+                for (const el of dirty) reclassifyElement(el);
             }
         });
 
@@ -867,6 +1025,10 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
     chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (!msg) return;
         if (msg.type === 'adm-set-state') {
+            if (!isTabState(msg.state)) {
+                if (reply) reply({ ok: false, error: 'invalid-state' });
+                return;
+            }
             tabState = msg.state;
             if (tabState === 'auto' && bodyReady) applyDetection(detectSafely());
             refresh();
@@ -1008,7 +1170,7 @@ import type { Config, TabState, Color, Rgb } from '../shared/types';
         return {
             active, tabState, lastDark, cfg, bodyReady, gateDecided, gateBody, suppressed,
             shadowInjectionsCount: shadowInjections.length,
-            shadowObserverCount: 0,
-            hasAttachShadowHook: false
+            shadowObserverCount,
+            hasAttachShadowHook: attachShadowRestore !== null
         };
     }

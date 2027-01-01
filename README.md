@@ -56,7 +56,7 @@ npm run pack      # 构建并生成 artifacts/auto-dark-mode-<version>.zip，校
 - **暗色检测**：声明式提示（`meta color-scheme`、`color-scheme` 计算样式、html 深色背景）+ 对 `html/body/视口采样点` 做 WCAG 相对亮度多数投票；MutationObserver 与 `matchMedia` 持续重检，站点切换主题时自动跟随。
 - **精确逆色**：反色使用 SVG `feColorMatrix` 矩阵 A；媒体使用 A 的精确逆矩阵 B（`A×B = I`），因滤镜按「子元素 → 祖先」合成，媒体最终像素级还原，不会偏色。
 - **站点记忆**：检测结果按 hostname 存入 `chrome.storage.local`（`{ result, ts }`，30 天过期、最多 500 条、24 小时写入节流），再次访问时首屏即可决定是否注入；只是提示，每次加载仍会重新检测并纠正。
-- **Shadow DOM**：遍历所有 open shadow root，逐层注入独立的滤镜定义与反向规则；文档新增节点时重新扫描并补注，关闭或切换时移除注入节点。
+- **Shadow DOM**：遍历所有 open shadow root，逐层注入独立的滤镜定义与反向规则；活动期间钩住 `attachShadow` 并用 MutationObserver 记录新增节点（待扫集合去重、200ms 合批），页面延迟挂载或替换 shadow root 内容时即时补注，关闭或切换时断开所有 observer 并恢复原 `attachShadow`，不再每秒全量扫描。动态页面的 class/style 等属性变化会触发受影响节点重新分类；关闭时移除所有 `adm-*` 分类类并清空扫描缓存，再次开启会重新扫描。
 - **iframe**：每个 frame 独立运行；父页面把 iframe 视为媒体（B），子文档自行反色（A），净效果 `A∘B∘A = A`，iframe 弹窗同样会变暗。
 - **媒体保色**：覆盖 `img / video / canvas / iframe / object`、内联 `background-image`、常见表情包类名；并扫描 `background-image / mask-image / border-image` 中含 `url(...)` 的元素，让非 `<img>` 的头像框也保持原色。
 - **宿主级兜底**：对 `bili-avatar`、`bili-emoji-picker` 等媒体组件宿主整体套逆滤镜，闭合 shadow root 下同样有效。

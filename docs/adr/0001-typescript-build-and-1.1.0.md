@@ -38,6 +38,15 @@
 - CI 使用 Node 24：`npm ci` → `lint` → `typecheck` → `test` → `pack` → 上传 zip；不自动打 tag、推送或发布 Release。
 - 旧审计工作区 `tools/audit` 的依赖框架与测试已迁出或删除，审计结论与证据保留在 `docs/audit/`。
 
+### 运行时稳健性与内容脚本改进（wave 2）
+
+- Shadow DOM observer 以 `WeakMap<ShadowRoot, MutationObserver>` 按 root 复用；`clearShadowStyles` 断开全部 observer 并移除注入节点。
+- 活动期间包装 `Element.prototype.attachShadow`，对新 root 在微任务中补注；宿主被替换时重新注入；清理时仅当原型方法仍是本扩展的包装函数才恢复原方法。
+- 新增节点经 MutationObserver 进入待扫 `Set` 去重，200ms 合批处理；移除 `setInterval` 每秒全量扫描与点击补扫。
+- 标签页状态只接受 `auto | on | off`；后台返回 `invalid-tab-id` / `invalid-state` 且不写入，内容脚本与弹窗忽略非法响应，损坏的存储值按 `auto` 读取。
+- S3：`setupObservers` 与 Shadow DOM observer 在 `active` 时监听 `class/style/data-theme/data-color-mode/color-scheme` 属性变化，收集受影响元素后调用 `reclassifyElement`：目标元素按当前 computed style 重新计算，类变化时同时重算其后代。分类是幂等的，只增删差异类。
+- S9：`removeDark` 在断开 observer、移除注入节点后，清理 document 与各 shadow root 上的 `adm-media-bg`、`adm-dark-surface`、`adm-host-reverse`、`adm-dim-surface`、`adm-scrim`，并重置 scanned WeakSet，下一次启用会重新扫描。
+
 ## 暂缓与后续
 
 - 运行时稳定与性能：S2 首屏闪烁暂缓。阶段 0 用默认 enabled 同步注入是防白闪的产品权衡；改为等待存储会让禁用用户不闪暗色，但会让启用用户首帧闪白，需产品决策。
