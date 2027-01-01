@@ -260,11 +260,15 @@ test("shadow root: injectIntoShadow adds style + filter svg; clearShadowStyles r
         assert.match(style.textContent, /-webkit-filter: url\(#adm-filter\)/);
         assert.ok(root.querySelector("svg[data-adm-shadow]"), "shadow svg injected");
         assert.equal(e.snapshot().shadowInjectionsCount, 1);
+        assert.equal(e.snapshot().shadowObserverCount, 1);
         e.api.injectIntoShadow(root);
+        assert.equal(e.snapshot().shadowObserverCount, 1, "observer reused on repeated injection");
         e.api.clearShadowStyles();
         assert.equal(root.querySelector("#auto-dark-mode-shadow-style"), null);
         assert.equal(root.querySelector("svg[data-adm-shadow]"), null);
         assert.equal(e.snapshot().shadowInjectionsCount, 0);
+        assert.equal(e.snapshot().shadowObserverCount, 0);
+        assert.equal(e.snapshot().hasAttachShadowHook, false);
     } finally { await e.close(); }
 });
 
@@ -301,5 +305,140 @@ test("content: same light result after 24h refreshes ts", async () => {
         const rec = e.storage.data.hostResults["refresh.example"];
         assert.equal(rec.result, "light");
         assert.ok(rec.ts > oldTs);
+    } finally { await e.close(); }
+});
+
+test("adm-set-state rejects invalid states without changing state or injection", async () => {
+    const e = contentEnv({ html: LIGHT });
+    try {
+        await e.settle();
+        assert.equal(e.snapshot().active, true);
+        const res = e.trigger({ type: "adm-set-state", state: "garbage" });
+        assert.equal(res.ok, false);
+        assert.equal(res.error, "invalid-state");
+        assert.equal(e.snapshot().tabState, "auto");
+        assert.equal(e.snapshot().active, true);
+        const missing = e.trigger({ type: "adm-set-state" });
+        assert.equal(missing.ok, false);
+        assert.equal(e.snapshot().tabState, "auto");
+    } finally { await e.close(); }
+});
+
+test("content ignores invalid tab state returned by background", async () => {
+    const e = contentEnv({ html: LIGHT, tabState: "garbage" });
+    try {
+        await e.settle();
+        assert.equal(e.snapshot().tabState, "auto");
+        assert.equal(e.snapshot().active, true);
+    } finally { await e.close(); }
+});
+
+test("shadow observers are disconnected and rebuilt across off/on cycles", async () => {
+    const e = contentEnv({ html: LIGHT });
+    try {
+        await e.settle();
+        const host = e.window.document.createElement("div");
+        e.window.document.body.appendChild(host);
+        const root = host.attachShadow({ mode: "open" });
+        await e.settle(20);
+        assert.ok(root.querySelector("#auto-dark-mode-shadow-style"));
+        assert.equal(e.snapshot().shadowInjectionsCount, 1);
+        assert.equal(e.snapshot().shadowObserverCount, 1);
+        for (let i = 0; i < 5; i++) {
+            e.trigger({ type: "adm-set-state", state: "off" });
+            assert.equal(e.snapshot().shadowInjectionsCount, 0);
+            assert.equal(e.snapshot().shadowObserverCount, 0);
+            assert.equal(e.snapshot().hasAttachShadowHook, false);
+            assert.equal(root.querySelector("#auto-dark-mode-shadow-style"), null);
+            e.trigger({ type: "adm-set-state", state: "on" });
+            assert.equal(e.snapshot().shadowInjectionsCount, 1);
+            assert.equal(e.snapshot().shadowObserverCount, 1);
+            assert.equal(e.snapshot().hasAttachShadowHook, true);
+            assert.ok(root.querySelector("#auto-dark-mode-shadow-style"));
+        }
+    } finally { await e.close(); }
+});
+
+test("shadow root attached after node insertion is caught without polling", async () => {
+    const e = contentEnv({ html: LIGHT });
+    try {
+        await e.settle();
+        const host = e.window.document.createElement("div");
+        e.window.document.body.appendChild(host);
+        await e.settle(260);
+        assert.equal(e.snapshot().shadowObserverCount, 0);
+        const root = host.attachShadow({ mode: "open" });
+        await e.settle(20);
+        assert.ok(root.querySelector("#auto-dark-mode-shadow-style"));
+        assert.equal(e.snapshot().shadowObserverCount, 1);
+        root.innerHTML = "<span>hi</span>";
+        await e.settle(20);
+        assert.ok(root.querySelector("span"));
+        assert.ok(root.querySelector("#auto-dark-mode-shadow-style"), "style restored after page replaces shadow content");
+        assert.equal(e.snapshot().shadowObserverCount, 1);
+    } finally { await e.close(); }
+});
+
+test("shadow styles and observers are cleaned up when theme is removed", async () => {
+    const e = contentEnv({ html: LIGHT });
+    try {
+        await e.settle();
+        const host = e.window.document.createElement("div");
+        e.window.document.body.appendChild(host);
+        const root = host.attachShadow({ mode: "open" });
+        await e.settle(20);
+        assert.equal(e.snapshot().shadowObserverCount, 1);
+        e.trigger({ type: "adm-set-state", state: "off" });
+        assert.equal(e.snapshot().shadowObserverCount, 0);
+        assert.equal(root.querySelector("#auto-dark-mode-shadow-style"), null);
+        assert.equal(root.querySelector("svg[data-adm-shadow]"), null);
+        assert.equal(e.snapshot().hasAttachShadowHook, false);
+    } finally { await e.close(); }
+});
+
+test("SPA attribute changes reclassify scanned elements, and off/on rescans after clearing classes", async () => {
+    const e = contentEnv({ html: LIGHT });
+    try {
+        await e.settle();
+        const doc = e.window.document;
+        const el = doc.createElement("div");
+        doc.body.appendChild(el);
+        await e.settle(20);
+        assert.equal(el.classList.contains("adm-media-bg"), false);
+        el.style.backgroundImage = "url(https://example.test/a.png)";
+        await e.settle(20);
+        assert.equal(el.classList.contains("adm-media-bg"), true, "new background image is classified");
+        el.style.backgroundImage = "none";
+        await e.settle(20);
+        assert.equal(el.classList.contains("adm-media-bg"), false, "removed background image loses class");
+        el.style.backgroundImage = "url(https://example.test/b.png)";
+        await e.settle(20);
+        assert.equal(el.classList.contains("adm-media-bg"), true);
+        e.trigger({ type: "adm-set-state", state: "off" });
+        assert.equal(el.classList.contains("adm-media-bg"), false, "off clears classification classes");
+        e.trigger({ type: "adm-set-state", state: "on" });
+        assert.equal(el.classList.contains("adm-media-bg"), true, "on rescans even previously seen elements");
+    } finally { await e.close(); }
+});
+
+test("shadow root attribute changes reclassify elements without full reinjection", async () => {
+    const e = contentEnv({ html: LIGHT });
+    try {
+        await e.settle();
+        const host = e.window.document.createElement("div");
+        e.window.document.body.appendChild(host);
+        const root = host.attachShadow({ mode: "open" });
+        await e.settle(20);
+        const el = e.window.document.createElement("div");
+        root.appendChild(el);
+        await e.settle(20);
+        assert.equal(el.classList.contains("adm-media-bg"), false);
+        el.className = "emoji-picker";
+        await e.settle(20);
+        assert.equal(el.classList.contains("adm-host-reverse"), true);
+        el.className = "";
+        await e.settle(20);
+        assert.equal(el.classList.contains("adm-host-reverse"), false);
+        assert.equal(e.snapshot().shadowObserverCount, 1);
     } finally { await e.close(); }
 });

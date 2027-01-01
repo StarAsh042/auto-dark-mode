@@ -104,3 +104,24 @@ test("storage.onChanged local with config key notifies all tabs; session area ig
     assert.equal(b.queryCalls, 1);
 });
 
+test("adm-set-state rejects invalid state and tab id without writing or changing badge", async () => {
+    const b = loadBackground();
+    await b.send({ type: "adm-set-state", tabId: 7, state: "on" });
+    const badState = await b.send({ type: "adm-set-state", tabId: 7, state: "garbage" });
+    assert.equal(badState.ok, false);
+    assert.equal(badState.error, "invalid-state");
+    assert.deepEqual(JSON.parse(JSON.stringify(b.session.data.tabStates)), { 7: { state: "on" } });
+    assert.equal(b.badges[7], "ON");
+    const badId = await b.send({ type: "adm-set-state", tabId: "7", state: "off" });
+    assert.equal(badId.ok, false);
+    assert.equal(badId.error, "invalid-tab-id");
+    assert.deepEqual(JSON.parse(JSON.stringify(b.session.data.tabStates)), { 7: { state: "on" } });
+    assert.deepEqual(JSON.parse(JSON.stringify(await b.send({ type: "adm-get-tab-state", tabId: "7" }))), { state: "auto" });
+});
+
+test("corrupt stored tab state falls back to auto", async () => {
+    const b = loadBackground();
+    b.session.data.tabStates = { 5: { state: "garbage" } };
+    assert.deepEqual(JSON.parse(JSON.stringify(await b.send({ type: "adm-get-tab-state", tabId: 5 }))), { state: "auto" });
+    assert.deepEqual(JSON.parse(JSON.stringify(await b.send({ type: "adm-get-state" }, { tab: { id: 5 } }))), { state: "auto" });
+});
