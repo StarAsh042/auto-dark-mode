@@ -1,9 +1,9 @@
-;(function () {
-    'use strict';
+import { DEFAULTS, loadConfig, isExcluded } from '../shared/config';
+import { FILTER_IDS, STYLE_ID, SVG_ID, SHADOW_STYLE_ID } from '../shared/filters';
+import { HOST_RESULTS_KEY, normalizeHostResults, needsHostResultsMigration, upsertHostResult } from '../shared/hostResults';
+import { darkModeRule } from './darkrule/matcher';
+import type { Config, TabState, Color, Rgb } from '../shared/types';
 
-    const STYLE_ID = 'auto-dark-mode-style';
-    const SVG_ID = 'auto-dark-mode-svg';
-    const SHADOW_STYLE_ID = 'auto-dark-mode-shadow-style';
     const BG_MEDIA_CLASS = 'adm-media-bg';
     const DARK_SURFACE_CLASS = 'adm-dark-surface';
     const HOST_REVERSE_CLASS = 'adm-host-reverse';
@@ -30,10 +30,10 @@
     const DIM_MIN_LIGHTNESS = 0.6;
     const RECHECK_DELAY = 250;
     const FAST_RECHECK_DELAY = 80;
-    const HOST_CACHE_KEY = 'hostResults';
+    const HOST_CACHE_KEY = HOST_RESULTS_KEY;
 
-    const FILTER = '-webkit-filter: url(#adm-filter) !important; filter: url(#adm-filter) !important;';
-    const REVERSE = '-webkit-filter: url(#adm-reverse-filter) !important; filter: url(#adm-reverse-filter) !important;';
+    const FILTER = `-webkit-filter: url(#${FILTER_IDS.invert}) !important; filter: url(#${FILTER_IDS.invert}) !important;`;
+    const REVERSE = `-webkit-filter: url(#${FILTER_IDS.reverse}) !important; filter: url(#${FILTER_IDS.reverse}) !important;`;
     const NONE = '-webkit-filter: none !important; filter: none !important;';
 
     const HOST_MEDIA_LIST = [
@@ -59,7 +59,7 @@
     ];
 
     // 追加一个永不匹配的 ID 选择器，把特异性提到 ID 级，压过站点自己的 !important 规则。
-    const boost = (list) => list.map((sel) => sel + NEVER).join(',\n        ');
+    const boost = (list: string[]): string => list.map((sel) => sel + NEVER).join(',\n        ');
     const MEDIA_SELECTORS = boost(MEDIA_LIST);
 
     const PSEUDO_EMOJI = `
@@ -101,7 +101,7 @@
     // 大面积高亮彩色区域：反色后依然很亮，用 F = A⁻¹∘dim∘A 压暗，
     // 最终呈现恰好为 0.8×A(像素)，色相不变。
     const DIM_SURFACE_RULES = `
-        .${DIM_SURFACE_CLASS}${NEVER} { -webkit-filter: url(#adm-dim-filter) !important; filter: url(#adm-dim-filter) !important; }`;
+        .${DIM_SURFACE_CLASS}${NEVER} { -webkit-filter: url(#${FILTER_IDS.dim}) !important; filter: url(#${FILTER_IDS.dim}) !important; }`;
 
     // 半透明深色蒙层（弹窗遮罩）：套 B 保持暗色；
     // 直接子元素（对话框）再套回 A，恢复正常的夜间反色。
@@ -122,19 +122,24 @@
         ${SCRIM_RULES}`;
 
     // 初始用默认值，使首次绘制前就能同步决策；随后由存储中的真实配置覆盖
-    let cfg = DMConfig.DEFAULTS;
-    let tabState = 'auto';
+    let cfg: Config = DEFAULTS;
+    let tabState: TabState = 'auto';
     let active = false;
     let suppressed = false;
     let bodyReady = false;
-    let lastDark = null;
-    let recheckTimer = null;
-    let shadowTimer = null;
-    let sweepTimer = null;
-    let originalThemeColor = null;
+    let lastDark: boolean | null = null;
+    let recheckTimer: number | undefined;
+    let originalThemeColor: string | null = null;
+    let diagnosticsEnabled = false;
 
-    const scanned = new WeakSet();
-    const shadowInjections = [];
+    const scanned = new WeakSet<Element>();
+    const shadowInjections: Array<{ shadowRoot: ShadowRoot; svg: Element; style: Element }> = [];
+
+    function reportError(context: string, error: unknown): void {
+        if (diagnosticsEnabled && typeof console !== 'undefined') {
+            console.warn('[auto-dark-mode] ' + context, error);
+        }
+    }
 
     function root() {
         return document.head || document.documentElement;
@@ -145,12 +150,13 @@
         return meta ? meta.getAttribute('content') : null;
     }
 
-    function setThemeColor(color) {
-        let meta = document.getElementsByName('theme-color')[0];
+    function setThemeColor(color: string | null): void {
+        let meta = document.getElementsByName('theme-color')[0] as HTMLMetaElement | undefined;
         if (!meta) {
-            meta = document.createElement('meta');
-            meta.name = 'theme-color';
-            root().appendChild(meta);
+            const created = document.createElement('meta');
+            created.name = 'theme-color';
+            root().appendChild(created);
+            meta = created;
         }
         if (color == null) meta.remove();
         else meta.setAttribute('content', color);
@@ -158,13 +164,13 @@
 
     function extraStyle() {
         try {
-            return typeof darkModeRule !== 'undefined' ? darkModeRule : '';
+            return darkModeRule(location.href);
         } catch (e) {
             return '';
         }
     }
 
-    function makeFilter(id, values) {
+    function makeFilter(id: string, values: string): Element {
         const NS = 'http://www.w3.org/2000/svg';
         const filter = document.createElementNS(NS, 'filter');
         filter.id = id;
@@ -181,14 +187,14 @@
     }
 
     // 目标暗色与 A(白)=0.074 的差值：把白色映射到用户选择的暗色
-    function tintDelta() {
-        const color = parseColor(cfg.darkTint || DMConfig.DEFAULTS.darkTint) || { r: 26, g: 26, b: 26 };
+    function tintDelta(): number[] {
+        const color = parseColor(cfg.darkTint || DEFAULTS.darkTint) || { r: 26, g: 26, b: 26 };
         return [color.r / 255 - 0.074, color.g / 255 - 0.074, color.b / 255 - 0.074];
     }
 
-    function matrixValues(kind) {
+    function matrixValues(kind: 'invert' | 'reverse' | 'dim'): string {
         const delta = tintDelta();
-        const rows = [];
+        const rows: string[] = [];
         for (let i = 0; i < 3; i++) {
             const d = delta[i];
             if (kind === 'invert') {
@@ -211,9 +217,9 @@
         svg.setAttribute('style', 'position:absolute;width:0;height:0;overflow:hidden;');
         const defs = document.createElementNS(NS, 'defs');
         // A: 原反色矩阵；B: A 的精确逆矩阵，媒体像素级还原（A×B = I）。
-        defs.appendChild(makeFilter('adm-filter', matrixValues('invert')));
-        defs.appendChild(makeFilter('adm-reverse-filter', matrixValues('reverse')));
-        defs.appendChild(makeFilter('adm-dim-filter', matrixValues('dim')));
+        defs.appendChild(makeFilter(FILTER_IDS.invert, matrixValues('invert')));
+        defs.appendChild(makeFilter(FILTER_IDS.reverse, matrixValues('reverse')));
+        defs.appendChild(makeFilter(FILTER_IDS.dim, matrixValues('dim')));
         svg.appendChild(defs);
         return svg;
     }
@@ -261,19 +267,9 @@
     // ---------- Shadow DOM 支持 ----------
     // 文档级样式穿不进 shadow root；且 url(#id) 只在各自 tree scope 内解析，
     // 所以每个 shadow root 都要自带一份滤镜定义和样式。
-    function observeShadow(shadowRoot) {
-        try {
-            const observer = new MutationObserver(() => {
-                if (active) injectShadowStyles(shadowRoot);
-            });
-            observer.observe(shadowRoot, { childList: true, subtree: true });
-        } catch (e) { /* ignore */ }
-    }
-
-    function injectIntoShadow(shadowRoot) {
+    function injectIntoShadow(shadowRoot: ShadowRoot): void {
         if (!shadowRoot || !shadowRoot.querySelector) return;
         if (shadowRoot.querySelector('#' + SHADOW_STYLE_ID)) return;
-
         const svg = createFilterSvg();
         svg.removeAttribute('id');
         svg.setAttribute('data-adm-shadow', '1');
@@ -285,10 +281,88 @@
         shadowRoot.appendChild(style);
 
         shadowInjections.push({ shadowRoot, svg, style });
-        observeShadow(shadowRoot);
     }
 
-    function markBackgroundMedia(scope) {
+    function hasAncestorClass(el: Element, cls: string): boolean {
+        const parent = el.parentElement;
+        return !!(parent && parent.closest('.' + cls));
+    }
+
+    // 根据当前计算样式重新计算一个元素应有的分类类名，并只改动有差异的类，
+    // 这样同一份逻辑既可用于首次扫描，也可用于 SPA 属性变化后的复扫且不会自激。
+    function classifyElement(el: Element): boolean {
+        if (el === document.documentElement || el === document.body ||
+            el.id === STYLE_ID || el.id === SVG_ID || el.id === SHADOW_STYLE_ID) return false;
+        let computed;
+        try {
+            computed = getComputedStyle(el);
+        } catch (e) {
+            return false;
+        }
+        const isMediaTag = /^(IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT|PICTURE)$/.test(el.tagName);
+        const ancestorScrim = hasAncestorClass(el, SCRIM_CLASS);
+        const ancestorDark = hasAncestorClass(el, DARK_SURFACE_CLASS);
+        const ancestorDim = hasAncestorClass(el, DIM_SURFACE_CLASS);
+        let changed = false;
+        const setClass = (cls: string, want: boolean): void => {
+            const has = el.classList.contains(cls);
+            if (want && !has) { el.classList.add(cls); changed = true; }
+            else if (!want && has) { el.classList.remove(cls); changed = true; }
+        };
+
+        // 媒体组件宿主整体套逆滤镜，覆盖闭合 shadow root 等无法注入的情况
+        const hostMedia = !isMediaTag && !!el.matches && el.matches(HOST_MEDIA_LIST.join(','));
+        setClass(HOST_REVERSE_CLASS, hostMedia);
+
+        // 背景图 / mask / border-image 形式的媒体（头像、头像框、表情）
+        const images = [
+            computed.backgroundImage,
+            computed.maskImage,
+            computed.webkitMaskImage,
+            computed.borderImageSource
+        ];
+        const bgMedia = !isMediaTag && images.some((img) => img && img.indexOf('url(') !== -1) &&
+            !el.querySelector('img, video, canvas, svg, iframe, embed, object');
+        setClass(BG_MEDIA_CLASS, bgMedia);
+
+        // 半透明深色蒙层（弹窗遮罩）：保持暗色，对话框子元素恢复正常反色
+        let scrim = false;
+        let darkSurface = false;
+        let dimSurface = false;
+        const bgColor = parseColor(computed.backgroundColor);
+        if (!isMediaTag && !ancestorScrim && !ancestorDark) {
+            const pos = computed.position;
+            if (bgColor && bgColor.a >= 0.3 && bgColor.a <= 0.98 && luminance(bgColor) < 0.25 &&
+                (pos === 'fixed' || pos === 'absolute' || pos === 'sticky')) {
+                const rect = el.getBoundingClientRect();
+                if (rect.width * rect.height >= 100000) scrim = true;
+            }
+        }
+        setClass(SCRIM_CLASS, scrim);
+
+        // 页面本是浅色、但局部已经是暗色的区域：整棵子树保持原色
+        if (!isMediaTag && !scrim && !ancestorDark && !ancestorScrim && bgColor && bgColor.a > 0.5 && luminance(bgColor) < 0.25) {
+            const rect = el.getBoundingClientRect();
+            if (rect.width >= 24 && rect.height >= 12 && rect.width * rect.height >= 200) darkSurface = true;
+        }
+        setClass(DARK_SURFACE_CLASS, darkSurface);
+
+        // 大面积高亮彩色区域：反色后依然很亮，适度压暗
+        if (!isMediaTag && !bgMedia && !scrim && !darkSurface &&
+            !ancestorDark && !ancestorDim && !ancestorScrim && bgColor && bgColor.a > 0.5) {
+            const inverted = invertColor(bgColor);
+            const lightness = (Math.max(inverted.r, inverted.g, inverted.b) +
+                Math.min(inverted.r, inverted.g, inverted.b)) / 510;
+            if (lightness > DIM_MIN_LIGHTNESS) {
+                const rect = el.getBoundingClientRect();
+                if (rect.width * rect.height >= DIM_MIN_AREA) dimSurface = true;
+            }
+        }
+        setClass(DIM_SURFACE_CLASS, dimSurface);
+        return changed;
+    }
+
+    function markBackgroundMedia(scope: ParentNode): void {
         if (!active) return;
         let nodes;
         try {
@@ -296,83 +370,18 @@
         } catch (e) {
             return;
         }
+        if (scope.nodeType === 1) {
+            const first = scope as Element;
+            if (!scanned.has(first)) { scanned.add(first); classifyElement(first); }
+        }
         for (const el of nodes) {
             if (el.nodeType !== 1 || scanned.has(el)) continue;
             scanned.add(el);
-            if (el === document.documentElement || el === document.body ||
-                el.id === STYLE_ID || el.id === SVG_ID || el.id === SHADOW_STYLE_ID) continue;
-
-            let computed;
-            try {
-                computed = getComputedStyle(el);
-            } catch (e) {
-                continue;
-            }
-
-            const isMediaTag = /^(IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT|PICTURE)$/.test(el.tagName);
-
-            // 媒体组件宿主整体套逆滤镜，覆盖闭合 shadow root 等无法注入的情况
-            if (!isMediaTag && el.matches && el.matches(HOST_MEDIA_LIST.join(','))) {
-                el.classList.add(HOST_REVERSE_CLASS);
-            }
-
-            // 背景图 / mask / border-image 形式的媒体（头像、头像框、表情）
-            const images = [
-                computed.backgroundImage,
-                computed.maskImage,
-                computed.webkitMaskImage,
-                computed.borderImageSource
-            ];
-            if (!isMediaTag && images.some((img) => img && img.indexOf('url(') !== -1) &&
-                !el.querySelector('img, video, canvas, svg, iframe, embed, object')) {
-                el.classList.add(BG_MEDIA_CLASS);
-            }
-
-            // 半透明深色蒙层（弹窗遮罩）：保持暗色，对话框子元素恢复正常反色
-            if (!isMediaTag && !el.closest('.' + SCRIM_CLASS) && !el.closest('.' + DARK_SURFACE_CLASS)) {
-                const color = parseColor(computed.backgroundColor);
-                const pos = computed.position;
-                if (color && color.a >= 0.3 && color.a <= 0.98 && luminance(color) < 0.25 &&
-                    (pos === 'fixed' || pos === 'absolute' || pos === 'sticky')) {
-                    const rect = el.getBoundingClientRect();
-                    if (rect.width * rect.height >= 100000) el.classList.add(SCRIM_CLASS);
-                }
-            }
-
-            // 页面本是浅色、但局部已经是暗色的区域：整棵子树保持原色
-            if (!isMediaTag && !el.classList.contains(DARK_SURFACE_CLASS) &&
-                !el.closest('.' + DARK_SURFACE_CLASS) && !el.closest('.' + SCRIM_CLASS)) {
-                const color = parseColor(computed.backgroundColor);
-                if (color && color.a > 0.5 && luminance(color) < 0.25) {
-                    const rect = el.getBoundingClientRect();
-                    if (rect.width >= 24 && rect.height >= 12 && rect.width * rect.height >= 200) {
-                        el.classList.add(DARK_SURFACE_CLASS);
-                    }
-                }
-            }
-
-            // 大面积高亮彩色区域：反色后依然很亮，适度压暗
-            if (!isMediaTag && !el.classList.contains(BG_MEDIA_CLASS) &&
-                !el.classList.contains(DIM_SURFACE_CLASS) &&
-                !el.closest('.' + DARK_SURFACE_CLASS) && !el.closest('.' + DIM_SURFACE_CLASS) &&
-                !el.closest('.' + SCRIM_CLASS)) {
-                const color = parseColor(computed.backgroundColor);
-                if (color && color.a > 0.5) {
-                    const inverted = invertColor(color);
-                    const lightness = (Math.max(inverted.r, inverted.g, inverted.b) +
-                        Math.min(inverted.r, inverted.g, inverted.b)) / 510;
-                    if (lightness > DIM_MIN_LIGHTNESS) {
-                        const rect = el.getBoundingClientRect();
-                        if (rect.width * rect.height >= DIM_MIN_AREA) {
-                            el.classList.add(DIM_SURFACE_CLASS);
-                        }
-                    }
-                }
-            }
+            classifyElement(el);
         }
     }
 
-    function injectShadowStyles(scope) {
+    function injectShadowStyles(scope: ParentNode = document): void {
         if (!active) return;
         const source = scope || document;
         let nodes;
@@ -390,70 +399,7 @@
         markBackgroundMedia(source);
     }
 
-    const pendingNodes = [];
-
-    function processNewNode(node) {
-        if (!node || node.nodeType !== 1) return;
-        if (node.shadowRoot) {
-            injectIntoShadow(node.shadowRoot);
-            injectShadowStyles(node.shadowRoot);
-        }
-        if (node.querySelectorAll) {
-            node.querySelectorAll('*').forEach((el) => {
-                if (el.shadowRoot) {
-                    injectIntoShadow(el.shadowRoot);
-                    injectShadowStyles(el.shadowRoot);
-                }
-            });
-            markBackgroundMedia(node);
-        }
-    }
-
-    function scheduleShadowScan(nodes) {
-        if (nodes && nodes.length) pendingNodes.push.apply(pendingNodes, nodes);
-        clearTimeout(shadowTimer);
-        shadowTimer = setTimeout(() => {
-            if (!active) {
-                pendingNodes.length = 0;
-                return;
-            }
-            const batch = pendingNodes.splice(0);
-            batch.forEach(processNewNode);
-        }, 200);
-    }
-
-    // 有些组件在插入 DOM 之后才 attachShadow，MutationObserver 看不到，
-    // 用低频轮询兜底，确保新出现的 shadow root 也能拿到反向滤镜。
-    function sweepShadowRoots() {
-        if (!active) return;
-        const visit = (node) => {
-            if (!node || !node.querySelectorAll) return;
-            let children;
-            try {
-                children = node.querySelectorAll('*');
-            } catch (e) {
-                return;
-            }
-            for (const el of children) {
-                if (!el.shadowRoot) continue;
-                if (!el.shadowRoot.querySelector('#' + SHADOW_STYLE_ID)) {
-                    injectIntoShadow(el.shadowRoot);
-                    markBackgroundMedia(el.shadowRoot);
-                }
-                visit(el.shadowRoot);
-            }
-        };
-        visit(document);
-    }
-
-    function sweepOnClick() {
-        if (!active) return;
-        clearTimeout(shadowTimer);
-        shadowTimer = setTimeout(sweepShadowRoots, 150);
-    }
-
     function clearShadowStyles() {
-        document.removeEventListener('click', sweepOnClick, true);
         shadowInjections.forEach((item) => {
             if (item.svg && item.svg.remove) item.svg.remove();
             if (item.style && item.style.remove) item.style.remove();
@@ -472,19 +418,14 @@
             root().appendChild(style);
         }
         if (originalThemeColor === null) originalThemeColor = readThemeColor();
-        setThemeColor(cfg.darkTint || DMConfig.DEFAULTS.darkTint);
+        setThemeColor(cfg.darkTint || DEFAULTS.darkTint);
         active = true;
         injectShadowStyles();
-        if (!sweepTimer) sweepTimer = setInterval(sweepShadowRoots, 1000);
-        document.addEventListener('click', sweepOnClick, true);
     }
 
     function removeDark() {
         if (!active) return;
-        if (sweepTimer) {
-            clearInterval(sweepTimer);
-            sweepTimer = null;
-        }
+        active = false;
         clearShadowStyles();
         const svg = document.getElementById(SVG_ID);
         if (svg) svg.remove();
@@ -492,32 +433,170 @@
         if (style) style.remove();
         // 原始没有 meta 时传 null 以移除我们添加的 meta
         setThemeColor(originalThemeColor);
-        active = false;
     }
 
     // ---------- 暗色检测 ----------
-    function parseColor(str) {
+    const COLOR_NUMBER_TOKEN = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/i;
+    const COLOR_HUE_TOKEN = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|grad|rad|turn)?$/i;
+
+    function clampColor(value: number, min: number, max: number): number {
+        return Math.min(max, Math.max(min, value));
+    }
+
+    function parseColorNumber(token: string): { value: number; percent: boolean } | null {
+        const t = token.trim();
+        if (!COLOR_NUMBER_TOKEN.test(t)) return null;
+        const percent = t.endsWith('%');
+        const value = parseFloat(percent ? t.slice(0, -1) : t);
+        return Number.isFinite(value) ? { value, percent } : null;
+    }
+
+    function parseAlphaToken(token: string): number | null {
+        const parsed = parseColorNumber(token);
+        if (!parsed) return null;
+        return clampColor(parsed.percent ? parsed.value / 100 : parsed.value, 0, 1);
+    }
+
+    function splitColorAlpha(body: string): { main: string; alpha: string | null } | null {
+        const parts = body.split('/');
+        if (parts.length > 2) return null;
+        const main = parts[0].trim();
+        const alpha = parts.length === 2 ? parts[1].trim() : null;
+        if (!main || (alpha !== null && !alpha)) return null;
+        return { main, alpha };
+    }
+
+    function parseRgbChannel(token: string): number | null {
+        const parsed = parseColorNumber(token);
+        if (!parsed) return null;
+        const value = parsed.percent ? (parsed.value / 100) * 255 : parsed.value;
+        return clampColor(value, 0, 255);
+    }
+
+    function parseHue(token: string): number | null {
+        const m = token.trim().match(COLOR_HUE_TOKEN);
+        if (!m) return null;
+        const value = parseFloat(m[1]);
+        if (!Number.isFinite(value)) return null;
+        switch ((m[2] || 'deg').toLowerCase()) {
+            case 'grad': return value * 0.9;
+            case 'rad': return value * 180 / Math.PI;
+            case 'turn': return value * 360;
+            default: return value;
+        }
+    }
+
+    function oklchToRgb(l: number, c: number, hueDeg: number): Rgb {
+        const hue = hueDeg * Math.PI / 180;
+        const a = c * Math.cos(hue);
+        const b = c * Math.sin(hue);
+        const l_ = l + 0.3963377774 * a + 0.2158037573 * b;
+        const m_ = l - 0.1055613458 * a - 0.0638541728 * b;
+        const s_ = l - 0.0894841775 * a - 1.2914855480 * b;
+        const L = l_ * l_ * l_;
+        const M = m_ * m_ * m_;
+        const S = s_ * s_ * s_;
+        const linear = [
+            4.0767416621 * L - 3.3077115913 * M + 0.2309699292 * S,
+            -1.2684380046 * L + 2.6097574011 * M - 0.3413193965 * S,
+            -0.0041960863 * L - 0.7034186147 * M + 1.7076147010 * S
+        ];
+        const gamma = (v: number): number => {
+            const x = clampColor(v, 0, 1);
+            return (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055) * 255;
+        };
+        return { r: gamma(linear[0]), g: gamma(linear[1]), b: gamma(linear[2]) };
+    }
+
+    function parseColor(str: string | null | undefined): Color | null {
         if (!str) return null;
         str = str.trim();
-        const m = str.match(/^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)(?:[\s,/]+([\d.]+))?/i);
-        if (m) return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+        const lower = str.toLowerCase();
+        if (lower === 'transparent') return { r: 0, g: 0, b: 0, a: 0 };
         if (str.charAt(0) === '#') {
-            let hex = str.slice(1);
-            if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
-            if (hex.length >= 6) {
+            const hex = str.slice(1);
+            if (!/^[0-9a-f]+$/i.test(hex)) return null;
+            if (hex.length === 3 || hex.length === 4) {
+                const expanded = hex.split('').map((c) => c + c).join('');
+                return {
+                    r: parseInt(expanded.slice(0, 2), 16),
+                    g: parseInt(expanded.slice(2, 4), 16),
+                    b: parseInt(expanded.slice(4, 6), 16),
+                    a: hex.length === 4 ? parseInt(expanded.slice(6, 8), 16) / 255 : 1
+                };
+            }
+            if (hex.length === 6 || hex.length === 8) {
                 return {
                     r: parseInt(hex.slice(0, 2), 16),
                     g: parseInt(hex.slice(2, 4), 16),
                     b: parseInt(hex.slice(4, 6), 16),
-                    a: 1
+                    a: hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1
                 };
             }
+            return null;
+        }
+        let m = str.match(/^rgba?\(([^()]*)\)$/i);
+        if (m) {
+            const split = splitColorAlpha(m[1]);
+            if (!split) return null;
+            let channels: string[];
+            let alphaToken = split.alpha;
+            if (split.main.indexOf(',') !== -1) {
+                if (split.alpha !== null) return null;
+                channels = split.main.split(',').map((part) => part.trim());
+                if (channels.length === 4) alphaToken = channels.pop() ?? null;
+            } else {
+                channels = split.main.split(/\s+/);
+            }
+            if (channels.length !== 3) return null;
+            const r = parseRgbChannel(channels[0]);
+            const g = parseRgbChannel(channels[1]);
+            const b = parseRgbChannel(channels[2]);
+            if (r === null || g === null || b === null) return null;
+            const a = alphaToken === null ? 1 : parseAlphaToken(alphaToken);
+            if (a === null) return null;
+            return { r, g, b, a };
+        }
+        m = str.match(/^color\(\s*srgb\s+([^()]*)\)$/i);
+        if (m) {
+            const split = splitColorAlpha(m[1]);
+            if (!split) return null;
+            const channels = split.main.split(/\s+/);
+            if (channels.length !== 3) return null;
+            const toChannel = (token: string): number | null => {
+                const parsed = parseColorNumber(token);
+                if (!parsed) return null;
+                return clampColor(parsed.percent ? parsed.value / 100 : parsed.value, 0, 1) * 255;
+            };
+            const r = toChannel(channels[0]);
+            const g = toChannel(channels[1]);
+            const b = toChannel(channels[2]);
+            if (r === null || g === null || b === null) return null;
+            const a = split.alpha === null ? 1 : parseAlphaToken(split.alpha);
+            if (a === null) return null;
+            return { r, g, b, a };
+        }
+        m = str.match(/^oklch\(([^()]*)\)$/i);
+        if (m) {
+            const split = splitColorAlpha(m[1]);
+            if (!split) return null;
+            const parts = split.main.split(/\s+/);
+            if (parts.length !== 3) return null;
+            const lParsed = parseColorNumber(parts[0]);
+            const cParsed = parseColorNumber(parts[1]);
+            const hue = parseHue(parts[2]);
+            if (!lParsed || !cParsed || hue === null) return null;
+            const l = clampColor(lParsed.percent ? lParsed.value / 100 : lParsed.value, 0, 1);
+            const c = Math.max(0, cParsed.percent ? (cParsed.value / 100) * 0.4 : cParsed.value);
+            const a = split.alpha === null ? 1 : parseAlphaToken(split.alpha);
+            if (a === null) return null;
+            return { ...oklchToRgb(l, c, hue), a };
         }
         return null;
     }
 
-    function luminance(c) {
-        const f = (v) => {
+    function luminance(c: Rgb): number {
+        const f = (v: number): number => {
             v /= 255;
             return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
         };
@@ -525,7 +604,7 @@
     }
 
     // 用反色矩阵 A 预演元素的最终呈现颜色
-    function invertColor(c) {
+    function invertColor(c: Rgb): Rgb {
         const v = [c.r / 255, c.g / 255, c.b / 255];
         const delta = tintDelta();
         const out = INVERT_LINEAR.map((row, i) => {
@@ -535,22 +614,22 @@
         return { r: out[0], g: out[1], b: out[2] };
     }
 
-    function effectiveColor(el, prop) {
-        let node = el;
+    function effectiveColor(el: Element | null, prop: 'backgroundColor' | 'color'): Color | null {
+        let node: Element | null = el;
         while (node && node.nodeType === 1) {
             let color = null;
             try {
                 color = parseColor(getComputedStyle(node)[prop]);
-            } catch (e) { /* ignore */ }
+            } catch (e) { reportError('read computed color', e); }
             if (color && color.a > 0.05) return color;
             node = node.parentElement;
         }
         return null;
     }
 
-    function sampleElements() {
-        const list = [];
-        const add = (el) => {
+    function sampleElements(): Element[] {
+        const list: Element[] = [];
+        const add = (el: Element | null): void => {
             if (el && el.nodeType === 1 && list.indexOf(el) === -1) list.push(el);
         };
         add(document.documentElement);
@@ -559,7 +638,7 @@
             try {
                 const el = document.querySelector(sel);
                 if (el) add(el);
-            } catch (e) { /* ignore */ }
+            } catch (e) { reportError('sample selector ' + sel, e); }
         });
         const w = window.innerWidth || 0;
         const h = window.innerHeight || 0;
@@ -569,7 +648,7 @@
             if (x > 0 && y > 0) {
                 try {
                     add(document.elementFromPoint(x, y));
-                } catch (e) { /* ignore */ }
+                } catch (e) { reportError('sample elementFromPoint', e); }
             }
         });
         return list.slice(0, 12);
@@ -598,7 +677,7 @@
             // 站点直接在 html 上设置了深色背景
             const bg = parseColor(getComputedStyle(document.documentElement).backgroundColor);
             if (bg && bg.a > 0.5 && luminance(bg) < 0.25) return true;
-        } catch (e) { /* ignore */ }
+        } catch (e) { reportError('read declared theme hint', e); }
         return false;
     }
 
@@ -626,8 +705,8 @@
     }
 
     // 检测时临时停用我方样式，避免 html 的强制白底把暗色页面误判为浅色。
-    function detectSafely() {
-        const style = document.getElementById(STYLE_ID);
+    function detectSafely(): { dark: boolean; votes: number } {
+        const style = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
         if (!style) return detectAlreadyDark();
         style.disabled = true;
         try {
@@ -639,19 +718,18 @@
 
     // 记住每个站点上次的检测结果：再次访问时 document_start 就能决定是否注入，
     // 彻底消除暗色页面首屏闪白。
-    function recordHostResult(dark) {
+    function recordHostResult(dark: boolean): void {
         try {
             chrome.storage.local.get(HOST_CACHE_KEY, (obj) => {
-                const map = (obj && obj[HOST_CACHE_KEY]) || {};
                 const value = dark ? 'dark' : 'light';
-                if (map[location.host] === value) return;
-                map[location.host] = value;
-                chrome.storage.local.set({ [HOST_CACHE_KEY]: map });
+                const raw = obj && obj[HOST_CACHE_KEY];
+                const { map, changed } = upsertHostResult(raw, location.host, value, Date.now());
+                if (changed) chrome.storage.local.set({ [HOST_CACHE_KEY]: map });
             });
-        } catch (e) { /* ignore */ }
+        } catch (e) { reportError('record host result', e); }
     }
 
-    function applyDetection(result) {
+    function applyDetection(result: { dark: boolean; votes: number }): void {
         lastDark = result.dark;
         // 缓存只是首屏注入的提示，每次加载仍会重新检测并纠正，1 票即可记录
         if (result.votes >= 1) recordHostResult(result.dark);
@@ -659,7 +737,7 @@
 
     // 已判定（或已记住）为暗色的页面，在加载完成前不因早期浅色采样而改判：
     // 很多站点的暗色主题由 JS 延迟应用，过早改判会重新注入滤镜造成闪白。
-    function updateFromDetection(result, force) {
+    function updateFromDetection(result: { dark: boolean; votes: number }, force?: boolean): boolean {
         if (!force && lastDark === true && result.dark === false) {
             const strongLight = document.readyState === 'complete' && result.votes >= 2;
             if (!strongLight) {
@@ -673,21 +751,23 @@
         return true;
     }
 
-    function getTabState() {
+    function getTabState(): Promise<TabState> {
         try {
-            return new Promise((resolve) => {
+            return new Promise<TabState>((resolve) => {
                 chrome.runtime.sendMessage({ type: 'adm-get-state' }, (res) => {
-                    resolve(res && res.state ? res.state : 'auto');
+                    const state = res && res.state;
+                    resolve(state || 'auto');
                 });
             });
         } catch (e) {
+            reportError('get tab state', e);
             return Promise.resolve('auto');
         }
     }
 
     function shouldApply() {
         if (!cfg || cfg.enabled === false) return false;
-        if (DMConfig.isExcluded(location.host, cfg.excludeList)) return false;
+        if (isExcluded(location.hostname, cfg.excludeList)) return false;
         if (tabState === 'off') return false;
         if (tabState === 'on') return true;
         return !(cfg.skipWhenDark && lastDark === true);
@@ -705,7 +785,7 @@
         }
     }
 
-    function scheduleRecheck(delay) {
+    function scheduleRecheck(delay?: number): void {
         clearTimeout(recheckTimer);
         // 页面加载期间用更短的防抖，尽快撤掉误注入的滤镜
         const wait = typeof delay === 'number'
@@ -713,7 +793,7 @@
             : (document.readyState === 'complete' ? RECHECK_DELAY : FAST_RECHECK_DELAY);
         recheckTimer = setTimeout(() => {
             if (tabState !== 'auto' || !cfg || !cfg.skipWhenDark ||
-                cfg.enabled === false || DMConfig.isExcluded(location.host, cfg.excludeList)) return;
+                cfg.enabled === false || isExcluded(location.hostname, cfg.excludeList)) return;
             const result = detectSafely();
             if (result.dark !== lastDark) {
                 updateFromDetection(result);
@@ -727,23 +807,25 @@
                 refresh();
             }
             let relevant = false;
-            const added = [];
+            let childListChanged = false;
             for (const m of mutations) {
-                if (m.type === 'attributes' &&
-                    (m.target === document.documentElement || m.target === document.body)) {
-                    const attr = m.attributeName;
-                    if (attr === 'class' || attr === 'style' ||
-                        attr === 'data-theme' || attr === 'data-color-mode' || attr === 'color-scheme') {
-                        relevant = true;
+                if (m.type === 'attributes') {
+                    const target = m.target;
+                    if (target === document.documentElement || target === document.body) {
+                        const attr = m.attributeName;
+                        if (attr === 'class' || attr === 'style' ||
+                            attr === 'data-theme' || attr === 'data-color-mode' || attr === 'color-scheme') {
+                            relevant = true;
+                        }
                     }
                 } else if (m.type === 'childList') {
                     relevant = true;
-                    for (const n of m.addedNodes) added.push(n);
+                    childListChanged = true;
                 }
             }
             if (relevant) {
                 scheduleRecheck();
-                if (active && added.length) scheduleShadowScan(added);
+                if (active && childListChanged) injectShadowStyles();
             }
         });
 
@@ -761,7 +843,7 @@
             const handler = () => scheduleRecheck();
             if (mq.addEventListener) mq.addEventListener('change', handler);
             else mq.addListener(handler);
-        } catch (e) { /* ignore */ }
+        } catch (e) { reportError('subscribe color scheme', e); }
 
         document.addEventListener('fullscreenchange', () => {
             if (document.fullscreenElement) {
@@ -785,12 +867,12 @@
     chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         if (!msg) return;
         if (msg.type === 'adm-set-state') {
-            tabState = msg.state || 'auto';
+            tabState = msg.state;
             if (tabState === 'auto' && bodyReady) applyDetection(detectSafely());
             refresh();
             if (reply) reply({ ok: true, state: tabState, applied: active });
         } else if (msg.type === 'adm-config-changed') {
-            DMConfig.load().then((newCfg) => {
+            loadConfig().then((newCfg) => {
                 const tintChanged = newCfg.darkTint !== cfg.darkTint;
                 cfg = newCfg;
                 // 暗色主色调变化需要重建滤镜定义
@@ -805,19 +887,19 @@
     // 无论最终是否反色，页面呈现都是暗色，所以覆盖层用暗色并渐隐过渡最自然。
     // 渐隐要等 body 就绪并完成检测，否则会提前露出尚未绘制内容的白色画布；
     // 1.2s 为极端慢页面 / 存储异常时的兜底。
-    let gateEl = null;
-    let gateTimer = null;
+    let gateEl: HTMLDivElement | null = null;
+    let gateTimer: number | undefined;
     let gateDecided = false;
     let gateBody = false;
-    let backdropEl = null;
-    let backdropTimer = null;
+    let backdropEl: HTMLStyleElement | null = null;
+    let backdropTimer: number | undefined;
 
     function showGate() {
         if (gateEl || !document.documentElement) return;
         gateEl = document.createElement('div');
         gateEl.id = 'adm-gate';
         gateEl.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;' +
-            `background:${cfg.darkTint || DMConfig.DEFAULTS.darkTint};`;
+            `background:${cfg.darkTint || DEFAULTS.darkTint};`;
         document.documentElement.appendChild(gateEl);
         gateTimer = setTimeout(revealGate, 1200);
     }
@@ -832,14 +914,14 @@
         if (backdropEl || active || !document.documentElement) return;
         backdropEl = document.createElement('style');
         backdropEl.id = 'adm-backdrop';
-        backdropEl.textContent = `html { background: ${cfg.darkTint || DMConfig.DEFAULTS.darkTint} !important }`;
+        backdropEl.textContent = `html { background: ${cfg.darkTint || DEFAULTS.darkTint} !important }`;
         document.documentElement.appendChild(backdropEl);
         backdropTimer = setTimeout(removeBackdrop, 2000);
     }
 
     function removeBackdrop() {
         clearTimeout(backdropTimer);
-        backdropTimer = null;
+        backdropTimer = undefined;
         if (backdropEl) {
             backdropEl.remove();
             backdropEl = null;
@@ -848,7 +930,7 @@
 
     function revealGate() {
         clearTimeout(gateTimer);
-        gateTimer = null;
+        gateTimer = undefined;
         if (!gateEl) return;
         const el = gateEl;
         gateEl = null;
@@ -883,10 +965,16 @@
         if (active) showGate();
 
         // 阶段 1：读取真实配置与站点记忆，修正阶段 0 的决定
-        const stored = await DMConfig.load({ [HOST_CACHE_KEY]: {} });
+        const stored = await loadConfig({ [HOST_CACHE_KEY]: {}, diagnostics: false });
         cfg = stored;
-        const hostCache = stored[HOST_CACHE_KEY] || {};
-        if (tabState === 'auto' && cfg.skipWhenDark && hostCache[location.host] === 'dark') {
+        diagnosticsEnabled = stored.diagnostics === true;
+        const rawHostResults = stored[HOST_CACHE_KEY];
+        const hostCache = normalizeHostResults(rawHostResults, Date.now());
+        if (needsHostResultsMigration(rawHostResults, hostCache)) {
+            try { chrome.storage.local.set({ [HOST_CACHE_KEY]: hostCache }); } catch (e) { reportError('migrate host results', e); }
+        }
+        const hostRecord = hostCache[location.host];
+        if (tabState === 'auto' && cfg.skipWhenDark && hostRecord && hostRecord.result === 'dark') {
             lastDark = true;
         }
         refresh();
@@ -910,5 +998,17 @@
         }
     }
 
-    init();
-})();
+    export {
+        parseColor, luminance, invertColor, effectiveColor, matrixValues, tintDelta,
+        detectAlreadyDark, detectSafely, declaredDarkHint, buildStyle, shouldApply,
+        refresh, applyDark, removeDark, markBackgroundMedia, injectIntoShadow, injectShadowStyles, clearShadowStyles, init
+    };
+
+    export function debugSnapshot() {
+        return {
+            active, tabState, lastDark, cfg, bodyReady, gateDecided, gateBody, suppressed,
+            shadowInjectionsCount: shadowInjections.length,
+            shadowObserverCount: 0,
+            hasAttachShadowHook: false
+        };
+    }

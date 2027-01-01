@@ -1,0 +1,154 @@
+{
+  "note": "bytes measured on disk; deflateBytes = zlib.deflateRaw level 9 per file; zip = yazl deflate store-style package of shipped files",
+  "rawTotal": 85338,
+  "shipRaw": 77195,
+  "shipDeflate": 29813,
+  "zipBytes": 31430,
+  "rows": [
+    {
+      "file": "manifest.json",
+      "bytes": 1015,
+      "deflateBytes": 502,
+      "ship": true
+    },
+    {
+      "file": "background.js",
+      "bytes": 3423,
+      "deflateBytes": 1064,
+      "ship": true
+    },
+    {
+      "file": "config.js",
+      "bytes": 1297,
+      "deflateBytes": 512,
+      "ship": true
+    },
+    {
+      "file": "content.js",
+      "bytes": 35766,
+      "deflateBytes": 10379,
+      "ship": true
+    },
+    {
+      "file": "options.js",
+      "bytes": 3202,
+      "deflateBytes": 1025,
+      "ship": true
+    },
+    {
+      "file": "options.html",
+      "bytes": 5049,
+      "deflateBytes": 2074,
+      "ship": true
+    },
+    {
+      "file": "popup.js",
+      "bytes": 1927,
+      "deflateBytes": 771,
+      "ship": true
+    },
+    {
+      "file": "popup.html",
+      "bytes": 1510,
+      "deflateBytes": 660,
+      "ship": true
+    },
+    {
+      "file": "vendor/darkrule.js",
+      "bytes": 16132,
+      "deflateBytes": 5183,
+      "ship": true
+    },
+    {
+      "file": ".github/workflows/ci.yml",
+      "bytes": 1279,
+      "deflateBytes": 575,
+      "ship": false
+    },
+    {
+      "file": "README.md",
+      "bytes": 4718,
+      "deflateBytes": 2933,
+      "ship": false
+    },
+    {
+      "file": "CHANGELOG.md",
+      "bytes": 2146,
+      "deflateBytes": 1461,
+      "ship": false
+    },
+    {
+      "file": "icons/icon.svg",
+      "bytes": 476,
+      "deflateBytes": 230,
+      "ship": true
+    },
+    {
+      "file": "icons/icon16.png",
+      "bytes": 614,
+      "deflateBytes": 619,
+      "ship": true
+    },
+    {
+      "file": "icons/icon48.png",
+      "bytes": 1838,
+      "deflateBytes": 1843,
+      "ship": true
+    },
+    {
+      "file": "icons/icon128.png",
+      "bytes": 4946,
+      "deflateBytes": 4951,
+      "ship": true
+    }
+  ],
+  "esbuild": {
+    "target": "chrome105",
+    "rows": [
+      {
+        "file": "background.js",
+        "raw": 3423,
+        "min": 1480
+      },
+      {
+        "file": "config.js",
+        "raw": 1297,
+        "min": 633
+      },
+      {
+        "file": "content.js",
+        "raw": 35766,
+        "min": 14761
+      },
+      {
+        "file": "options.js",
+        "raw": 3202,
+        "min": 1987
+      },
+      {
+        "file": "popup.js",
+        "raw": 1927,
+        "min": 1197
+      },
+      {
+        "file": "vendor/darkrule.js",
+        "raw": 16132,
+        "min": 15982
+      }
+    ],
+    "esRawSum": 61747,
+    "esMinSum": 36040,
+    "reductionPct": 41.6
+  },
+  "darkruleDeadStrip": {
+    "removedFunctions": [
+      "d",
+      "c",
+      "n"
+    ],
+    "rawBefore": 16132,
+    "rawAfter": 15419,
+    "minBefore": 15982,
+    "minAfter": 15322
+  }
+}

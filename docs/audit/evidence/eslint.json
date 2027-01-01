@@ -1,0 +1,138 @@
+[
+  {
+    "file": "content.js",
+    "line": 125,
+    "column": 15,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 161,
+    "column": 58,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'darkModeRule' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 185,
+    "column": 50,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 475,
+    "column": 39,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 690,
+    "column": 13,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 716,
+    "column": 42,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 793,
+    "column": 13,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 820,
+    "column": 43,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 835,
+    "column": 72,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "content.js",
+    "line": 886,
+    "column": 30,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "options.js",
+    "line": 52,
+    "column": 27,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "options.js",
+    "line": 56,
+    "column": 36,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "options.js",
+    "line": 60,
+    "column": 19,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "options.js",
+    "line": 64,
+    "column": 30,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "options.js",
+    "line": 66,
+    "column": 38,
+    "rule": "no-undef",
+    "severity": 2,
+    "message": "'DMConfig' is not defined."
+  },
+  {
+    "file": "darkrule.js",
+    "line": 1,
+    "column": 5,
+    "rule": "no-unused-vars",
+    "severity": 2,
+    "message": "'darkModeRule' is assigned a value but never used. Allowed unused vars must match /^_/u."
+  },
+  {
+    "file": "darkrule.js",
+    "line": 948,
+    "column": 1150,
+    "rule": "no-unused-vars",
+    "severity": 2,
+    "message": "'d' is defined but never used. Allowed unused vars must match /^_/u."
+  }
+]

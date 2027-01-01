@@ -1,0 +1,88 @@
+{
+  "config.js": {
+    "lines": 51,
+    "unusedFns": [],
+    "unreachable": [],
+    "firstParsingEcmaVersion": "2015",
+    "syntaxProbe": {
+      "5": "The keyword 'const' is reserved (4:4) @line undefined",
+      "2015": "ok"
+    },
+    "uniqueIdentifierCount": 20,
+    "unreachableFunctions": [],
+    "functions": 0
+  },
+  "background.js": {
+    "lines": 108,
+    "unusedFns": [],
+    "unreachable": [],
+    "firstParsingEcmaVersion": "2017",
+    "syntaxProbe": {
+      "5": "The keyword 'const' is reserved (4:4) @line undefined",
+      "2015": "Unexpected token (18:10) @line undefined",
+      "2016": "Unexpected token (18:10) @line undefined",
+      "2017": "ok"
+    },
+    "uniqueIdentifierCount": 29,
+    "unreachableFunctions": [],
+    "functions": 5
+  },
+  "content.js": {
+    "lines": 915,
+    "unusedFns": [],
+    "unreachable": [],
+    "firstParsingEcmaVersion": "2017",
+    "syntaxProbe": {
+      "5": "The keyword 'const' is reserved (4:4) @line undefined",
+      "2015": "Unexpected token (875:10) @line undefined",
+      "2016": "Unexpected token (875:10) @line undefined",
+      "2017": "ok"
+    },
+    "uniqueIdentifierCount": 206,
+    "unreachableFunctions": [],
+    "functions": 50
+  },
+  "options.js": {
+    "lines": 82,
+    "unusedFns": [],
+    "unreachable": [],
+    "firstParsingEcmaVersion": "2017",
+    "syntaxProbe": {
+      "5": "The keyword 'const' is reserved (4:4) @line undefined",
+      "2015": "Unexpected token (51:11) @line undefined",
+      "2016": "Unexpected token (51:11) @line undefined",
+      "2017": "ok"
+    },
+    "uniqueIdentifierCount": 28,
+    "unreachableFunctions": [],
+    "functions": 4
+  },
+  "popup.js": {
+    "lines": 58,
+    "unusedFns": [],
+    "unreachable": [],
+    "firstParsingEcmaVersion": "2017",
+    "syntaxProbe": {
+      "5": "The keyword 'const' is reserved (4:4) @line undefined",
+      "2015": "Unexpected token (21:11) @line undefined",
+      "2016": "Unexpected token (21:11) @line undefined",
+      "2017": "ok"
+    },
+    "uniqueIdentifierCount": 17,
+    "unreachableFunctions": [],
+    "functions": 2
+  },
+  "vendor/darkrule.js": {
+    "lines": 948,
+    "unusedFns": [],
+    "unreachable": [],
+    "firstParsingEcmaVersion": "2015",
+    "syntaxProbe": {
+      "5": "Unexpected token (1:4) @line undefined",
+      "2015": "ok"
+    },
+    "uniqueIdentifierCount": 23,
+    "unreachableFunctions": [],
+    "functions": 14
+  }
+}

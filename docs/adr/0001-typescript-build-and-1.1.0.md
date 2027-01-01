@@ -1,0 +1,47 @@
+# ADR-0001：TypeScript + esbuild 构建与 1.1.0 行为语义
+
+- 状态：已采纳（1.1.0）
+- 日期：2027-01-01
+- 关联：docs/audit/REPORT.md、docs/audit/FINDINGS.md、docs/audit/RFC-DRAFT.md
+
+## 背景
+
+审计确认扩展为单一手写 IIFE（`content.js` 915 行）加全局 `DMConfig`、字符串替换注入测试，并存在排除列表、站点规则匹配、站点记忆等确定缺陷与工程前提缺失。经评审确认后采纳第一波 P0 修复与工程化改造，范围与语义记录如下。
+
+## 决策
+
+### 构建与代码结构
+
+- 全部运行源码迁入 `src/` 的 TypeScript（strict），不再提交根目录手写分发 JS；`vendor/darkrule.js` 的规则数据生成 `src/content/darkrule/rules.ts`。
+- esbuild 逐入口打包：`background`、`content`、`options`、`popup` 四个 IIFE，目标 `chrome105`，压缩、无 source map、无运行时依赖。
+- `dist/` 只含 manifest 可达的运行文件：`manifest.json`、`options.html`、`popup.html`、3 个 PNG 图标与 4 个入口 JS；删除未引用 `icons/icon.svg`。
+- 共享逻辑集中在 `src/shared/{types,config,hostResults,filters}.ts`，站点规则解析与匹配在 `src/content/darkrule/`。
+- 测试使用 `node:test` + jsdom；生产包不暴露测试钩子，测试专用入口由 `scripts/build-tests.mjs` 单独打包到 `tests/.build/`。
+
+### 兼容性
+
+- `manifest.json` 声明 `minimum_chrome_version: "105"`，仅支持 Chrome / Edge 105+；不面向 Firefox。
+
+### 行为语义
+
+- 排除列表：`normalizeList` 逐行 trim、去 `http(s)://`、路径、前导尾点，转小写，去空去重保序；`isExcluded(host, list)` 使用 `location.hostname`，命中条件为 `host === entry || host.endsWith('.' + entry)`，不校验公共后缀（设置页提示 `com`、`co.uk` 的风险）。
+- 站点规则：`darkModeRule(url)` 解析规则块；普通域名只命中自身和标签边界上的子域（`notyoutube.com` 不命中 `youtube.com`）；含 `*` 的模式转标签级正则（`ebay.*` 命中 `ebay.com`/`www.ebay.com`/`ebay.co.uk`，不命中 `ebayx.com`）；同块任一 URL 行命中即选中该块，按块顺序取首个命中；无效 URL 返回空串；INVERT 输出使用 `FILTER_IDS.reverse = #adm-reverse-filter`；规则块顺序与自定义 CSS 文本保持原样。
+- 站点记忆：`hostResults` 为 `Record<host, { result: 'dark' | 'light', ts: number }>`；TTL 30 天（2,592,000,000 ms），最多 500 条（按 ts 新到旧、同 ts 按 host 字典序）；同一结果且距今不足 24 小时不写，否则刷新 ts 并按最旧淘汰；非法或过期记录丢弃；旧版字符串记录按 `ts = now` 迁移并回写；content 以 `location.host` 为键。多 frame 并发丢写不在本波。
+- `manifest.json` 仅保留 `storage` 权限，移除无代码使用的 `host_permissions: ["<all_urls>"]`；`content_scripts.matches`、`all_frames`、`run_at` 不变。
+- 背景色解析支持带 alpha 的 3/4/6/8 位 hex、legacy/modern `rgb()/rgba()`、百分比通道、`transparent`、`color(srgb ...)` 与 `oklch(...)`；非法或不支持的格式返回 null，由调用方回退默认判断。
+- 本波不包含运行时 observer 生命周期、状态校验、并发保护、SPA 重分类与主色调归一化，这些由后续 wave 2 / wave 3 追加。
+
+### 工程门禁
+
+- 根 `package.json` 集中 devDependencies；脚本：`build`、`build:test`、`pretest`、`test`、`lint`、`typecheck`、`verify`、`pack`。
+- `scripts/pack.mjs`：先构建，按 manifest 收集可达文件并递归解析 HTML 引用的本地脚本/样式，校验存在与版本一致；生成 `artifacts/auto-dark-mode-<version>.zip`，打印逐文件 raw/deflate 与总量；zip 超过 35,840 B 以非零退出。
+- CI 使用 Node 24：`npm ci` → `lint` → `typecheck` → `test` → `pack` → 上传 zip；不自动打 tag、推送或发布 Release。
+- 旧审计工作区 `tools/audit` 的依赖框架与测试已迁出或删除，审计结论与证据保留在 `docs/audit/`。
+
+## 暂缓与后续
+
+- 运行时稳定与性能：S2 首屏闪烁暂缓。阶段 0 用默认 enabled 同步注入是防白闪的产品权衡；改为等待存储会让禁用用户不闪暗色，但会让启用用户首帧闪白，需产品决策。
+- 检测质量：S5 采样偏差评估需要真实站点语料，暂缓。
+- 兼容性与运维：Firefox 兼容、i18n 暂缓。
+- D9 仅做规则输出与 id 一致性验证，未做真机像素级对比。
+- 生产包 minify 后仍受 zip 预算约束；若未来站点规则显著增长，优先评审规则数据裁剪或外部数据加载，而非放宽预算。

@@ -13,32 +13,27 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
+          cache: npm
 
-      - name: Validate manifest.json
-        run: node -e "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')); console.log('manifest ok')"
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Syntax check JavaScript
-        run: |
-          for f in $(git ls-files '*.js'); do
-            echo "checking $f"
-            node --check "$f"
-          done
+      - name: Lint
+        run: npm run lint
 
-      - name: Check icon files referenced by manifest exist
-        run: |
-          node -e "
-          const fs = require('fs');
-          const m = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
-          const files = new Set();
-          const collect = (v) => {
-            if (typeof v === 'string') files.add(v);
-            else if (v && typeof v === 'object') Object.values(v).forEach(collect);
-          };
-          collect(m.icons);
-          if (m.action) collect(m.action.default_icon);
-          for (const f of files) {
-            if (!fs.existsSync(f)) { console.error('missing icon: ' + f); process.exit(1); }
-          }
-          console.log('icons ok: ' + [...files].join(', '));
-          "
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test (build + jsdom tests)
+        run: npm test
+
+      - name: Pack and enforce zip budget
+        run: npm run pack
+
+      - name: Upload extension zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: auto-dark-mode-extension
+          path: artifacts/auto-dark-mode-*.zip
+          if-no-files-found: error

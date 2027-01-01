@@ -1,0 +1,534 @@
+{
+  "eslint": [
+    {
+      "file": "content.js",
+      "line": 125,
+      "column": 15,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 161,
+      "column": 58,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'darkModeRule' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 185,
+      "column": 50,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 475,
+      "column": 39,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 690,
+      "column": 13,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 716,
+      "column": 42,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 793,
+      "column": 13,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 820,
+      "column": 43,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 835,
+      "column": 72,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "content.js",
+      "line": 886,
+      "column": 30,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "options.js",
+      "line": 52,
+      "column": 27,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "options.js",
+      "line": 56,
+      "column": 36,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "options.js",
+      "line": 60,
+      "column": 19,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "options.js",
+      "line": 64,
+      "column": 30,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "options.js",
+      "line": 66,
+      "column": 38,
+      "rule": "no-undef",
+      "severity": 2,
+      "message": "'DMConfig' is not defined."
+    },
+    {
+      "file": "darkrule.js",
+      "line": 1,
+      "column": 5,
+      "rule": "no-unused-vars",
+      "severity": 2,
+      "message": "'darkModeRule' is assigned a value but never used. Allowed unused vars must match /^_/u."
+    },
+    {
+      "file": "darkrule.js",
+      "line": 948,
+      "column": 1150,
+      "rule": "no-unused-vars",
+      "severity": 2,
+      "message": "'d' is defined but never used. Allowed unused vars must match /^_/u."
+    }
+  ],
+  "jscpdExit": 0,
+  "jscpdFiles": [
+    "jscpd-report.json"
+  ],
+  "ast": {
+    "config.js": {
+      "lines": 51,
+      "unusedFns": [],
+      "unreachable": [],
+      "firstParsingEcmaVersion": "2015",
+      "syntaxProbe": {
+        "5": "The keyword 'const' is reserved (4:4) @line undefined",
+        "2015": "ok"
+      },
+      "uniqueIdentifierCount": 20,
+      "unreachableFunctions": [],
+      "functions": 0
+    },
+    "background.js": {
+      "lines": 108,
+      "unusedFns": [],
+      "unreachable": [],
+      "firstParsingEcmaVersion": "2017",
+      "syntaxProbe": {
+        "5": "The keyword 'const' is reserved (4:4) @line undefined",
+        "2015": "Unexpected token (18:10) @line undefined",
+        "2016": "Unexpected token (18:10) @line undefined",
+        "2017": "ok"
+      },
+      "uniqueIdentifierCount": 29,
+      "unreachableFunctions": [],
+      "functions": 5
+    },
+    "content.js": {
+      "lines": 915,
+      "unusedFns": [],
+      "unreachable": [],
+      "firstParsingEcmaVersion": "2017",
+      "syntaxProbe": {
+        "5": "The keyword 'const' is reserved (4:4) @line undefined",
+        "2015": "Unexpected token (875:10) @line undefined",
+        "2016": "Unexpected token (875:10) @line undefined",
+        "2017": "ok"
+      },
+      "uniqueIdentifierCount": 206,
+      "unreachableFunctions": [],
+      "functions": 50
+    },
+    "options.js": {
+      "lines": 82,
+      "unusedFns": [],
+      "unreachable": [],
+      "firstParsingEcmaVersion": "2017",
+      "syntaxProbe": {
+        "5": "The keyword 'const' is reserved (4:4) @line undefined",
+        "2015": "Unexpected token (51:11) @line undefined",
+        "2016": "Unexpected token (51:11) @line undefined",
+        "2017": "ok"
+      },
+      "uniqueIdentifierCount": 28,
+      "unreachableFunctions": [],
+      "functions": 4
+    },
+    "popup.js": {
+      "lines": 58,
+      "unusedFns": [],
+      "unreachable": [],
+      "firstParsingEcmaVersion": "2017",
+      "syntaxProbe": {
+        "5": "The keyword 'const' is reserved (4:4) @line undefined",
+        "2015": "Unexpected token (21:11) @line undefined",
+        "2016": "Unexpected token (21:11) @line undefined",
+        "2017": "ok"
+      },
+      "uniqueIdentifierCount": 17,
+      "unreachableFunctions": [],
+      "functions": 2
+    },
+    "vendor/darkrule.js": {
+      "lines": 948,
+      "unusedFns": [],
+      "unreachable": [],
+      "firstParsingEcmaVersion": "2015",
+      "syntaxProbe": {
+        "5": "Unexpected token (1:4) @line undefined",
+        "2015": "ok"
+      },
+      "uniqueIdentifierCount": 23,
+      "unreachableFunctions": [],
+      "functions": 14
+    }
+  },
+  "keyLines": {
+    "config.js": [
+      {
+        "line": 44,
+        "text": "isExcluded(host, list) {"
+      },
+      {
+        "line": 35,
+        "text": "normalizeList(text) {"
+      },
+      {
+        "line": 45,
+        "text": "return Array.isArray(list) && list.indexOf(host) !== -1;"
+      },
+      {
+        "line": 4,
+        "text": "const DEFAULTS = {"
+      },
+      {
+        "line": 20,
+        "text": "DEFAULTS,"
+      },
+      {
+        "line": 23,
+        "text": "const defaults = Object.assign({}, DEFAULTS, extra || {});"
+      },
+      {
+        "line": 8,
+        "text": "excludeList: ["
+      }
+    ],
+    "background.js": [
+      {
+        "line": 33,
+        "text": "async function setTabState(tabId, state) {"
+      },
+      {
+        "line": 48,
+        "text": "setTabState(tabId, 'auto').catch(() => {});"
+      },
+      {
+        "line": 84,
+        "text": "setTabState(msg.tabId, msg.state)"
+      },
+      {
+        "line": 40,
+        "text": "async function getTabState(tabId) {"
+      },
+      {
+        "line": 70,
+        "text": "getTabState(tabId)"
+      },
+      {
+        "line": 77,
+        "text": "getTabState(msg.tabId)"
+      },
+      {
+        "line": 83,
+        "text": "if (msg.type === 'adm-set-state') {"
+      },
+      {
+        "line": 64,
+        "text": "if (msg.type === 'adm-get-state') {"
+      },
+      {
+        "line": 99,
+        "text": "const pending = chrome.tabs.sendMessage(tab.id, { type: 'adm-config-changed' });"
+      },
+      {
+        "line": 46,
+        "text": "chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {"
+      },
+      {
+        "line": 52,
+        "text": "chrome.tabs.onRemoved.addListener((tabId) => {"
+      },
+      {
+        "line": 96,
+        "text": "chrome.tabs.query({}, (tabs) => {"
+      },
+      {
+        "line": 8,
+        "text": "chrome.storage.session.get(STATE_KEY, (obj) => resolve(obj[STATE_KEY] || {}));"
+      },
+      {
+        "line": 14,
+        "text": "chrome.storage.session.set({ [STATE_KEY]: states }, () => resolve());"
+      },
+      {
+        "line": 94,
+        "text": "const relevant = Object.keys(changes).some((key) => key !== 'hostResults');"
+      },
+      {
+        "line": 18,
+        "text": "async function updateBadge(tabId, state) {"
+      },
+      {
+        "line": 37,
+        "text": "await updateBadge(tabId, state);"
+      }
+    ],
+    "content.js": [
+      {
+        "line": 264,
+        "text": "function observeShadow(shadowRoot) {"
+      },
+      {
+        "line": 273,
+        "text": "function injectIntoShadow(shadowRoot) {"
+      },
+      {
+        "line": 291,
+        "text": "function markBackgroundMedia(scope) {"
+      },
+      {
+        "line": 375,
+        "text": "function injectShadowStyles(scope) {"
+      },
+      {
+        "line": 412,
+        "text": "function scheduleShadowScan(nodes) {"
+      },
+      {
+        "line": 427,
+        "text": "function sweepShadowRoots() {"
+      },
+      {
+        "line": 449,
+        "text": "function sweepOnClick() {"
+      },
+      {
+        "line": 455,
+        "text": "function clearShadowStyles() {"
+      },
+      {
+        "line": 465,
+        "text": "function applyDark() {"
+      },
+      {
+        "line": 482,
+        "text": "function removeDark() {"
+      },
+      {
+        "line": 499,
+        "text": "function parseColor(str) {"
+      },
+      {
+        "line": 605,
+        "text": "function detectAlreadyDark() {"
+      },
+      {
+        "line": 662,
+        "text": "function updateFromDetection(result, force) {"
+      },
+      {
+        "line": 642,
+        "text": "function recordHostResult(dark) {"
+      },
+      {
+        "line": 724,
+        "text": "function setupObservers() {"
+      },
+      {
+        "line": 815,
+        "text": "function showGate() {"
+      },
+      {
+        "line": 849,
+        "text": "function revealGate() {"
+      },
+      {
+        "line": 831,
+        "text": "function addBackdrop() {"
+      },
+      {
+        "line": 785,
+        "text": "chrome.runtime.onMessage.addListener((msg, sender, reply) => {"
+      },
+      {
+        "line": 766,
+        "text": "document.addEventListener('fullscreenchange', () => {"
+      },
+      {
+        "line": 54,
+        "text": "'[class*=\"avatar\"]:not(:has(img))', '[class*=\"avatar-face\"]:not(:has(img))',"
+      },
+      {
+        "line": 478,
+        "text": "if (!sweepTimer) sweepTimer = setInterval(sweepShadowRoots, 1000);"
+      },
+      {
+        "line": 295,
+        "text": "nodes = scope.querySelectorAll('*');"
+      },
+      {
+        "line": 380,
+        "text": "nodes = source.querySelectorAll('*');"
+      },
+      {
+        "line": 402,
+        "text": "node.querySelectorAll('*').forEach((el) => {"
+      },
+      {
+        "line": 433,
+        "text": "children = node.querySelectorAll('*');"
+      },
+      {
+        "line": 875,
+        "text": "async function init() {"
+      },
+      {
+        "line": 688,
+        "text": "function shouldApply() {"
+      },
+      {
+        "line": 696,
+        "text": "function refresh() {"
+      },
+      {
+        "line": 708,
+        "text": "function scheduleRecheck(delay) {"
+      }
+    ],
+    "popup.js": [
+      {
+        "line": 42,
+        "text": "send({ type: 'adm-set-state', tabId: tab.id, state }, () => {});"
+      },
+      {
+        "line": 44,
+        "text": "const pending = chrome.tabs.sendMessage(tab.id, { type: 'adm-set-state', state });"
+      },
+      {
+        "line": 54,
+        "text": "chrome.runtime.openOptionsPage();"
+      },
+      {
+        "line": 53,
+        "text": "document.getElementById('settings').addEventListener('click', () => {"
+      }
+    ],
+    "options.js": [
+      {
+        "line": 72,
+        "text": "$('clearHosts').addEventListener('click', () => {"
+      },
+      {
+        "line": 64,
+        "text": "excludeList: DMConfig.normalizeList($('excludeList').value)"
+      },
+      {
+        "line": 66,
+        "text": "$('excludeList').value = DMConfig.normalizeList($('excludeList').value).join('\\n');"
+      },
+      {
+        "line": 30,
+        "text": "chrome.storage.local.get('hostResults', (obj) => {"
+      },
+      {
+        "line": 31,
+        "text": "const current = obj.hostResults || {};"
+      },
+      {
+        "line": 33,
+        "text": "chrome.storage.local.set({ hostResults: current });"
+      },
+      {
+        "line": 42,
+        "text": "chrome.storage.local.get('hostResults', (obj) => renderHosts(obj.hostResults));"
+      },
+      {
+        "line": 73,
+        "text": "chrome.storage.local.set({ hostResults: {} });"
+      },
+      {
+        "line": 76,
+        "text": "if (area === 'local' && changes.hostResults) {"
+      },
+      {
+        "line": 77,
+        "text": "renderHosts(changes.hostResults.newValue);"
+      },
+      {
+        "line": 29,
+        "text": "btn.addEventListener('click', () => {"
+      },
+      {
+        "line": 59,
+        "text": "$('save').addEventListener('click', async () => {"
+      }
+    ],
+    "vendor/darkrule.js": [
+      {
+        "line": 948,
+        "text": "    `;function a(e){return e.replace(/\\r/g,\"\").split(\"\\n\").map(e=>e.trim()).filter(e=>e)}function r(e){return e.concat(\"\").join(\"\\n\")}function o(e){return e.length!=null}function t…"
+      },
+      {
+        "line": 1,
+        "text": "let darkModeRule=function(){let e=`"
+      }
+    ]
+  }
+}
