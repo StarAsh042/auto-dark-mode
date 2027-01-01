@@ -37,3 +37,22 @@ jobs:
           name: auto-dark-mode-extension
           path: artifacts/auto-dark-mode-*.zip
           if-no-files-found: error
+
+      - name: Setup Chrome for Testing
+        id: setup-chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Visual fixture (headless Chrome)
+        env:
+          BROWSER_PATH: ${{ steps.setup-chrome.outputs.chrome-path }}
+        run: npm run visual:fixture
+
+      - name: Upload visual verification artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-verification
+          path: artifacts/visual/
+          if-no-files-found: warn
