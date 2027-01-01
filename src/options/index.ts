@@ -3,6 +3,19 @@ import { HOST_RESULTS_KEY, normalizeHostResults, needsHostResultsMigration } fro
 
 const $ = (id: string): HTMLElement => document.getElementById(id) as HTMLElement;
 
+function sendHostMessage(msg: Record<string, unknown>): void {
+    try {
+        chrome.runtime.sendMessage(msg, (res) => {
+            if (chrome.runtime.lastError || !res || res.ok !== true) {
+                console.warn('[auto-dark-mode] host results operation failed',
+                    (chrome.runtime.lastError && chrome.runtime.lastError.message) || (res && res.error) || 'no response');
+            }
+        });
+    } catch (e) {
+        console.warn('[auto-dark-mode] host results operation failed', e);
+    }
+}
+
 function renderHosts(raw: unknown): void {
     const map = normalizeHostResults(raw, Date.now());
     const list = $('hostList');
@@ -29,11 +42,7 @@ function renderHosts(raw: unknown): void {
         btn.title = '删除记录';
         btn.textContent = '✕';
         btn.addEventListener('click', () => {
-            chrome.storage.local.get(HOST_RESULTS_KEY, (obj) => {
-                const current = normalizeHostResults((obj as Record<string, unknown>)[HOST_RESULTS_KEY], Date.now());
-                delete current[host];
-                chrome.storage.local.set({ [HOST_RESULTS_KEY]: current });
-            });
+            sendHostMessage({ type: 'adm-remove-host-result', host });
         });
         li.append(name, badge, btn);
         list.appendChild(li);
@@ -45,7 +54,7 @@ function loadHosts(): void {
         const raw = (obj as Record<string, unknown>)[HOST_RESULTS_KEY];
         const normalized = normalizeHostResults(raw, Date.now());
         if (needsHostResultsMigration(raw, normalized)) {
-            try { chrome.storage.local.set({ [HOST_RESULTS_KEY]: normalized }); } catch (e) { /* ignore */ }
+            sendHostMessage({ type: 'adm-migrate-host-results' });
         }
         renderHosts(normalized);
     });
@@ -84,13 +93,13 @@ function renderTint(value: string): void {
         setTimeout(() => { $('saved').textContent = ''; }, 2000);
     });
 
-    loadHosts();
-    $('clearHosts').addEventListener('click', () => {
-        chrome.storage.local.set({ [HOST_RESULTS_KEY]: {} });
-    });
     chrome.storage.onChanged.addListener((changes, area) => {
         if (area === 'local' && changes[HOST_RESULTS_KEY]) {
             renderHosts(changes[HOST_RESULTS_KEY].newValue);
         }
+    });
+    loadHosts();
+    $('clearHosts').addEventListener('click', () => {
+        sendHostMessage({ type: 'adm-clear-host-results' });
     });
 })();

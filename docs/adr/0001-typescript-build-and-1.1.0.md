@@ -26,7 +26,7 @@
 
 - 排除列表：`normalizeList` 逐行 trim、去 `http(s)://`、路径、前导尾点，转小写，去空去重保序；`isExcluded(host, list)` 使用 `location.hostname`，命中条件为 `host === entry || host.endsWith('.' + entry)`，不校验公共后缀（设置页提示 `com`、`co.uk` 的风险）。
 - 站点规则：`darkModeRule(url)` 解析规则块；普通域名只命中自身和标签边界上的子域（`notyoutube.com` 不命中 `youtube.com`）；含 `*` 的模式转标签级正则（`ebay.*` 命中 `ebay.com`/`www.ebay.com`/`ebay.co.uk`，不命中 `ebayx.com`）；同块任一 URL 行命中即选中该块，按块顺序取首个命中；无效 URL 返回空串；INVERT 输出使用 `FILTER_IDS.reverse = #adm-reverse-filter`；规则块顺序与自定义 CSS 文本保持原样。
-- 站点记忆：`hostResults` 为 `Record<host, { result: 'dark' | 'light', ts: number }>`；TTL 30 天（2,592,000,000 ms），最多 500 条（按 ts 新到旧、同 ts 按 host 字典序）；同一结果且距今不足 24 小时不写，否则刷新 ts 并按最旧淘汰；非法或过期记录丢弃；旧版字符串记录按 `ts = now` 迁移并回写；content 以 `location.host` 为键。多 frame 并发丢写不在本波。
+- 站点记忆：`hostResults` 为 `Record<host, { result: 'dark' | 'light', ts: number }>`；TTL 30 天（2,592,000,000 ms），最多 500 条（按 ts 新到旧、同 ts 按 host 字典序）；同一结果且距今不足 24 小时不写，否则刷新 ts 并按最旧淘汰；非法或过期记录丢弃；旧版字符串记录按 `ts = now` 迁移并回写；content 以 `location.host` 为键。1.1.0 暂缓的多 frame 并发丢写已在下方 1.2.2 串行化。
 - `manifest.json` 在 1.1.0 仅保留 `storage` 权限并移除无代码使用的 `host_permissions: ["<all_urls>"]`；1.2.0 为弹窗读取当前标签 URL 新增 `activeTab`（见下）；`content_scripts.matches`、`all_frames`、`run_at` 不变。
 - 背景色解析支持带 alpha 的 3/4/6/8 位 hex、legacy/modern `rgb()/rgba()`、百分比通道、`transparent`、`color(srgb ...)` 与 `oklch(...)`；非法或不支持的格式返回 null，由调用方回退默认判断。
 - 本波不包含运行时 observer 生命周期、状态校验、并发保护、SPA 重分类与主色调归一化，这些由后续 wave 2 / wave 3 追加。
@@ -66,6 +66,12 @@
 - `options.html` 与 `popup.html` 均先引用 `theme.css` 再写页面内联布局样式；options 把原有颜色字面量替换为同一组变量（视觉不变），popup 从旧浅色 + 绿/红配色切换为设置页配色。
 - 语义映射：自动/开启选中态与排除开关开启使用 `--accent` `#e8b04b`，关闭选中态使用 `--danger` `#ff7b72` 配深色面板，其余面板、边框、正文、提示分别取 `--surface`、`--border`、`--text`、`--muted`/`--hint`。
 - 不新增主题切换设置，不跟随系统浅色偏好；弹窗 DOM 结构、尺寸、脚本逻辑、权限与版本之外的行为不变。
+
+### 站点记忆写入串行化（1.2.2）
+
+- 后台成为 `hostResults` 的唯一写入方，使用独立于标签页状态队列的 `withHostResultsLock` Promise 队列串行执行所有读改写。
+- 新增消息：`adm-record-host-result { host, result }`、`adm-remove-host-result { host }`、`adm-clear-host-results`、`adm-migrate-host-results`；主机名必须为非空字符串，结果必须为 `dark` / `light`，非法返回 `invalid-host` / `invalid-result`，存储失败返回 `storage-error`。
+- 内容脚本检测记录与旧记录迁移、设置页删除/清空/迁移均改为发消息并依赖 `chrome.storage.onChanged` 刷新界面；内容脚本失败通过 `reportError` 诊断日志输出，设置页失败输出控制台警告。
 
 ## 暂缓与后续
 

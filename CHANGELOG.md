@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 修复
+
+- 站点记忆的全部写入（记录检测结果、迁移旧记录、设置页删除与清空）改由后台通过独立 Promise 队列串行处理；内容脚本各 frame 只发送 `adm-record-host-result` / `adm-migrate-host-results` 消息，设置页删除/清空发送 `adm-remove-host-result` / `adm-clear-host-results`，多 frame 并发写入不再互相覆盖。后台校验消息中的主机名与结果值，失败返回 `{ ok: false, error }`。
+
 ## [1.2.1] - 2027-01-02
 
 ### 变更
